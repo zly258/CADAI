@@ -1,38 +1,38 @@
 <h1 align="center">CADAI</h1>
 
-<p align="center">Open-source AI chat assistant, modal dialog watchdog, and in-process MCP toolset for Autodesk AutoCAD (2019-2026).</p>
+<p align="center">面向 Autodesk AutoCAD（2019-2026）的开源 AI 智能对话助手、弹窗看门狗与进程内 MCP 工具套件。</p>
 
 <p align="center">
-  <a href="./README.md">English</a> | <a href="./README.zh-CN.md">简体中文</a>
+  <a href="./README.md">简体中文</a> | <a href="./README.en.md">English</a>
 </p>
 
 <p align="center">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-22C55E?style=flat-square" alt="License: GPL-3.0"></a> <img src="https://img.shields.io/badge/AutoCAD-2019--2026-0696D7?style=flat-square" alt="AutoCAD 2019-2026"> <img src="https://img.shields.io/badge/.NET-4.8%20%7C%208.0-512BD4?style=flat-square" alt=".NET Framework 4.8 and .NET 8.0"> <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square" alt="Platform: Windows x64">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-22C55E?style=flat-square" alt="开源协议：GPL-3.0"></a> <img src="https://img.shields.io/badge/AutoCAD-2019--2026-0696D7?style=flat-square" alt="支持 AutoCAD 2019-2026"> <img src="https://img.shields.io/badge/.NET-4.8%20%7C%208.0-512BD4?style=flat-square" alt=".NET Framework 4.8 与 .NET 8.0"> <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square" alt="平台：Windows x64">
 </p>
 
-CADAI embeds an AI chat workbench directly inside Autodesk AutoCAD. You can inspect drawings, repair missing fonts, batch-edit text, align annotations, draw and dimension geometry, read/write Excel and PDF files, and export layouts to PDF using natural language. Every drawing modification runs inside an AutoCAD document lock and transaction undo group so a single `Ctrl+Z` reverts the entire turn.
+CADAI 将 AI 对话工作台直接嵌入 Autodesk AutoCAD 内部。用户可以通过自然语言完成当前 DWG 图纸的查图体检、缺失字体修复、文字批量修改、段落排版对齐、几何绘制与标注、Excel/PDF 读写以及布局导出 PDF。所有改图操作均带文档锁与事务保护，并在同一撤销组内执行，在 AutoCAD 中按一次 `Ctrl+Z` 即可还原整轮修改。
 
-## Highlights
+## 核心特性
 
-| Highlight | Why it matters |
+| 特性 | 说明 |
 |---|---|
-| OpenAI-compatible AI chat core (`CadAI.Core`) | Connects to any OpenAI-compatible API or local Ollama endpoint with streaming output, reasoning-level switching, context compaction, loop-recovery auto-retry, attachments, and voice input. |
-| In-process AutoCAD MCP tool engine (`CadAI.Mcp.AutoCAD`) | Executes drawing inspection, font auditing/repair, layer/block/layout management, geometry drawing, dimensioning, text alignment, and PDF/Excel I/O directly inside AutoCAD with scoped tool selection (`CadToolScopePolicy`) and on-demand skills (`skills/dwgai/`). |
-| Out-of-process modal dialog watchdog (`CadAI.ModalAgent`) | Automatically dismisses blocking AutoCAD modal dialogs using configurable whitelist rules (`modal-agent.user.json`) and delegates unmatched dialogs over a named pipe to AI safety decisions that block destructive actions. |
-| Bilingual UI with one-click Ribbon switch | Full Chinese (`zh-CN`) and English (`en-US`) localization across the Ribbon, Chat, Settings, and About windows via the Ribbon toggle or `CADLANG` command. |
-| Multi-version AutoCAD bundle (`CadAI.Host.AutoCAD`) | Dual-targeted for `net48` (AutoCAD 2019-2024) and `net8.0-windows` (AutoCAD 2025-2026), packaged as a standard `CADAI.bundle` with DPAPI-encrypted local API key storage. |
+| OpenAI 兼容对话内核 (`CadAI.Core`) | 支持任意 OpenAI 兼容网关与本地 Ollama 端点，内置流式输出、底部模型与思考等级快速切换、长会话上下文自动压缩、思考死循环自动纠偏重试、附件解析与双模式语音输入。 |
+| 进程内 AutoCAD MCP 工具引擎 (`CadAI.Mcp.AutoCAD`) | 内置查图统计、字体排查修复、图层/图块/布局管理、几何绘制编辑、工程标注、文字排版及 Excel/PDF 读写等 `cad_*` 工具，结合工具面收窄策略（`CadToolScopePolicy`）与按需技能包（`skills/dwgai/`）提升调用准确率。 |
+| 进程外弹窗守护 (`CadAI.ModalAgent`) | 解决 AutoCAD 模态弹窗阻塞主线程导致 AI 连续执行卡死的问题：独立进程监控弹窗，优先按可热生效白名单（`modal-agent.user.json`）安全应答，未命中时附带截图交由 AI 决策，并硬性拦截文件对话框与危险操作按钮。 |
+| 中英文双语界面与 Ribbon 一键切换 | 覆盖 Ribbon 面板、对话窗口、设置窗口与关于窗口的完整中文（`zh-CN`）与英文（`en-US`）切换，点击 Ribbon 语言按钮或输入 `CADLANG` 即可实时生效。 |
+| 多版本 AutoCAD 自动加载包 (`CadAI.Host.AutoCAD`) | 双目标框架构建（`net48` 适配 AutoCAD 2019-2024，`net8.0-windows` 适配 AutoCAD 2025-2026），以标准 `CADAI.bundle` 自动加载，本地 API 密钥使用 Windows DPAPI 加密存储。 |
 
-## Interface
+## 界面预览
 
-### CAD AI Chat
+### CAD 智能对话
 
-![CADAI English Chat Interface](./docs/images/chat-en.png)
+![CADAI 中文对话界面](./docs/images/chat-zh.png)
 
-### Settings (Model, Runtime, Voice Input, and Modal Guard)
+### 设置（模型配置、运行参数、语音输入、弹窗守护）
 
-![CADAI English Settings Interface](./docs/images/settings-en.png)
+![CADAI 中文设置界面](./docs/images/settings-zh.png)
 
-## Architecture
+## 架构概览
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -44,7 +44,7 @@ CADAI embeds an AI chat workbench directly inside Autodesk AutoCAD. You can insp
 │  │  CADCHAT / CADCHATCFG / CADLANG│   │  AgentSession / StreamClient │  │
 │  └───────────────┬────────────────┘   └──────────────┬───────────────┘  │
 │                  │                                   │                  │
-│                  │ in-process tool dispatch          │ HTTPS / JSON     │
+│                  │ 进程内工具调度                     │ HTTPS / JSON     │
 │                  ▼                                   ▼                  │
 │  ┌────────────────────────────────┐   ┌──────────────────────────────┐  │
 │  │       CadAI.Mcp.AutoCAD        │   │  OpenAI-Compatible / Ollama  │  │
@@ -52,113 +52,135 @@ CADAI embeds an AI chat workbench directly inside Autodesk AutoCAD. You can insp
 │  └───────────────┬────────────────┘   └──────────────────────────────┘  │
 │                  │                                                      │
 └──────────────────┼──────────────────────────────────────────────────────┘
-                   │ Named Pipe (AI safety decision bridge)
+                   │ 命名管道（AI 安全决策桥接）
                    ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    CadAI.ModalAgent (Out-of-Process)                    │
-│  UI Automation modal monitor + whitelist rules + modal-agent.user.json  │
+│  UI Automation 模态弹窗监控 + 自定义白名单规则 + modal-agent.user.json   │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-## Quick Install
+## 快速安装
 
-### Prerequisites
+### 环境要求
 
 - Windows 10 / 11 (x64)
 - Autodesk AutoCAD 2019-2026
-- [.NET SDK 8.0+](https://dotnet.microsoft.com/download) and [PowerShell 7 (`pwsh`)](https://github.com/PowerShell/PowerShell) (when building from source)
+- 从源码构建需安装 [.NET SDK 8.0+](https://dotnet.microsoft.com/download) 与 [PowerShell 7 (`pwsh`)](https://github.com/PowerShell/PowerShell)
 
-### Build and install locally from source
+### 从源码构建并本地安装
 
-Close AutoCAD before building or deploying so plugin DLLs are not locked:
+构建或部署前请先关闭 AutoCAD，避免 DLL 文件被占用：
 
 ```pwsh
-# Build net48 + net8.0-windows, run all unit tests, and deploy CADAI.bundle
+# 构建 net48 + net8.0-windows、运行单元测试并部署 CADAI.bundle
 pwsh -ExecutionPolicy Bypass -File .\build.ps1
 
-# Build, test, deploy, and package dist/CADAI.bundle + release zip
+# 构建、测试、部署并打包 dist/CADAI.bundle 与发布压缩包
 pwsh -ExecutionPolicy Bypass -File .\build.ps1 -Publish
 
-# Build and test only (without deploying to AutoCAD)
+# 仅编译与测试（不部署到本机 AutoCAD）
 pwsh -ExecutionPolicy Bypass -File .\build.ps1 -NoDeploy
 ```
 
-The deploy script installs `CADAI.bundle` to `C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle` (or `%APPDATA%\Autodesk\ApplicationPlugins\CADAI.bundle` when running without administrator privileges) and removes duplicate copies.
+部署脚本默认将插件安装到 `C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle`（非管理员权限下自动回退至 `%APPDATA%\Autodesk\ApplicationPlugins\CADAI.bundle`），并自动清理重复安装包。
 
-### Windows Installer (Recommended)
+### Windows 安装程序（推荐）
 
-Download `CADAI-Setup-v1.0.1.exe` from [GitHub Releases](https://github.com/zly258/CADAI/releases) and run the installer. It automatically deploys `CADAI.bundle` to `C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle`, cleans duplicate copies, and clears stale AutoCAD plugin registry cache.
+从 [GitHub Releases](https://github.com/zly258/CADAI/releases) 下载 `CADAI-Setup-v1.0.1.exe` 并双击运行。安装程序会自动将 `CADAI.bundle` 部署至 `C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle`，清理旧版重复副本与 AutoCAD 注册表缓存。
 
-### Manual bundle installation
+### 手动安装发布包
 
-Extract the packaged `CADAI.bundle` folder from `CADAI-v1.0.1-AutoCAD2019-2026.zip` into:
+将 `CADAI-v1.0.1-AutoCAD2019-2026.zip` 解压后的 `CADAI.bundle` 目录复制到：
 
 ```text
 C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle
 ```
 
-To build the `.exe` installer locally with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+如需在本机通过 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 重新打包 `.exe` 安装程序：
 
 ```pwsh
 pwsh -ExecutionPolicy Bypass -File .\build.ps1 -Publish
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\installer\CADAI.iss
 ```
 
-## Quick Start
+## 快速开始
 
-1. Launch AutoCAD (2019-2026). The **CADAI** tab appears automatically on the Ribbon.
-2. Click **Settings** on the Ribbon (or run `CADCHATCFG`), enter your OpenAI-compatible API Base URL, optional API Key, and click **Fetch Models** to select a model, then click **Save**.
-3. Click **CAD AI Chat** on the Ribbon (or run `CADCHAT`) to open the chat window.
-4. Type a natural-language instruction for the active drawing, for example:
-   - `Inspect this drawing for issues and count entities per layer`
-   - `Find missing SHX/TrueType fonts and replace them with available fonts`
-   - `Export Layout1 to a high-resolution PDF and save the drawing`
-5. Press `Ctrl+Z` in AutoCAD at any time to undo all drawing edits made in the last turn.
+1. 启动 AutoCAD（2019-2026），顶部 Ribbon 自动加载 **CADAI** 页签。
+2. 点击 Ribbon 中的 **设置**（或输入命令 `CADCHATCFG`），填写 OpenAI 兼容的 API 地址与可选密钥，点击 **获取可用模型** 点选模型后点击 **保存**。
+3. 点击 **CAD 智能对话**（或输入命令 `CADCHAT`）打开对话窗口。
+4. 直接用自然语言输入图纸指令，例如：
+   - `检查当前图纸存在哪些问题，并统计各图层实体数量`
+   - `排查当前图纸缺失的字体并自动替换为可用字体`
+   - `将 Layout1 导出为高清 PDF 并保存当前图纸`
+5. 对修改结果不满意时，在 AutoCAD 中按一次 `Ctrl+Z` 即可撤回整轮修改。
 
-## AutoCAD Commands
+## 重点功能说明
 
-| Command | Description |
+### 1. 弹窗守护与自动处理（`CadAI.ModalAgent`）
+
+在 AutoCAD 连续改图或自动导出过程中，缺失字体提示、确认提示等模态弹窗会阻塞主线程，导致 AI 工具调用卡死。`CadAI.ModalAgent` 作为独立看门狗进程运行，提供三层安全机制：
+
+- **白名单优先与热生效**：优先匹配内置及用户自定义白名单规则；在 **设置 -> 弹窗守护** 中编辑并保存后写入 `%APPDATA%\CADAI\AutoCAD\modal-agent.user.json` 并立即热生效。
+- **AI 辅助决策（带截图兜底）**：未命中白名单时，通过命名管道将弹窗文本与弹窗截图上报给宿主 AI 进行安全决策（超时默认保持不动作）。
+- **多层安全闸门**：
+  - **文件对话框硬保护**：打开、保存、另存、浏览等文件选择器永不自动点击。
+  - **危险按钮拦截**：AI 决策命中“删除、移除、清除、覆盖、替换、放弃、不保存、重置”等高危词（及对应英文关键词）时自动拒绝执行。
+  - **防误触与防死循环**：过滤输入法/系统噪声窗口与主框架窗口，限制同一弹窗最大自动点击次数（默认 3 次）。
+
+### 2. 语音输入（本地离线 / Whisper API）
+
+支持在 CAD 对话框中直接通过语音下达改图或查图指令：
+
+- **使用方式**：在对话窗口点击语音按钮开始录音/听写，再次点击停止并自动将识别文本填入输入框（单次最长 120 秒）。
+- **双识别模式**（在 **设置 -> 语音输入** 中切换并可测试麦克风/接口连通性）：
+  - **本地离线模式（`local`）**：调用 Windows 本地离线语音识别引擎，无需额外网络与 API 密钥。
+  - **接口转写模式（`api`）**：本地录音后调用 OpenAI / Whisper 兼容的 `/audio/transcriptions` 接口（默认模型 `whisper-1`）；可单独配置语音接口地址与 `VoiceApiKey`（使用 Windows DPAPI `CurrentUser` 加密存储）。
+
+## AutoCAD 命令
+
+| 命令 | 说明 |
 |---|---|
-| `CADCHAT` | Open or focus the CAD AI Chat window |
-| `CADCHATCFG` | Open Settings (model endpoint, runtime parameters, voice input, modal guard) |
-| `CADLANG` | Toggle UI language between English (`en-US`) and Simplified Chinese (`zh-CN`) |
-| `CADWORKSPACE` | Open the local conversation workspace directory (`Documents\CADAI`) |
-| `CADABOUT` | Open the About window |
-| `CADRIBBON` | Manually reload the CADAI Ribbon tab |
+| `CADCHAT` | 打开或切换 CAD 智能对话窗口 |
+| `CADCHATCFG` | 打开设置窗口（模型配置、运行参数、语音输入、弹窗守护） |
+| `CADLANG` | 在简体中文（`zh-CN`）与英文（`en-US`）界面之间一键切换 |
+| `CADWORKSPACE` | 打开本地对话工作区目录（`Documents\CADAI`） |
+| `CADABOUT` | 打开关于窗口 |
+| `CADRIBBON` | 手动重新挂载 CADAI Ribbon 面板 |
 
-## Configuration
+## 配置说明
 
-- **User settings**: Stored at `%APPDATA%\CADAI\AutoCAD\ai-settings.json`. API keys (`ApiKey`, `VoiceApiKey`) are encrypted at rest with Windows DPAPI (`CurrentUser`).
-- **Model configuration**: No default model is pre-selected. Configure your endpoint URL (for example `http://127.0.0.1:11434/v1` for Ollama or any OpenAI-compatible gateway) and fetch or enter a model ID in `CADCHATCFG`.
-- **Reasoning loop guard**: Configurable under **Settings -> Runtime** (`AutoRetryOnReasoningLoop`, `MaxRepetitionRecoveryAttempts`).
-- **ModalAgent rules**: Configurable under **Settings -> Modal Guard**. Custom whitelist rules are written to `%APPDATA%\CADAI\AutoCAD\modal-agent.user.json` and hot-applied immediately on save.
-- **Voice input**: Supports offline Windows local speech recognition (`local`) and OpenAI/Whisper-compatible `/audio/transcriptions` endpoints (`api`).
+- **用户配置文件**：保存在 `%APPDATA%\CADAI\AutoCAD\ai-settings.json`，其中的 `ApiKey` 与 `VoiceApiKey` 使用 Windows DPAPI（`CurrentUser`）加密落盘。
+- **模型服务配置**：不预设默认模型。请在 `CADCHATCFG` 中显式填写 API 地址（例如本地 Ollama `http://127.0.0.1:11434/v1` 或任意 OpenAI 兼容网关）并获取/选择模型。
+- **思考死循环保护**：可在 **设置 -> 运行参数** 中开关自动重试并设置最大纠偏重试次数（`AutoRetryOnReasoningLoop`、`MaxRepetitionRecoveryAttempts`）。
+- **弹窗守护规则**：可在 **设置 -> 弹窗守护** 中开关 ModalAgent 与 AI 安全决策，并维护自定义白名单规则；保存后写入 `%APPDATA%\CADAI\AutoCAD\modal-agent.user.json` 并立即热生效。
+- **语音输入**：支持 Windows 本地离线语音识别（`local`）与 OpenAI/Whisper 兼容 `/audio/transcriptions` 接口（`api`）。
 
-## Repository Structure
+## 仓库结构
 
 ```text
 CADAI/
 ├── src/
-│   ├── CadAI.Core          AI chat engine, streaming client, compaction, WPF UI, i18n
-│   ├── CadAI.ModalAgent    Out-of-process AutoCAD modal dialog watchdog
-│   ├── CadAI.Mcp.AutoCAD   In-process AutoCAD MCP tool engine (cad_* tools)
-│   ├── CadAI.Host.AutoCAD  AutoCAD plugin entry, Ribbon, commands, About window
-│   └── CadAI.Tests         xUnit test suite
+│   ├── CadAI.Core          AI 对话内核、流式客户端、上下文压缩、WPF 界面与国际化
+│   ├── CadAI.ModalAgent    进程外 AutoCAD 模态弹窗看门狗
+│   ├── CadAI.Mcp.AutoCAD   AutoCAD 进程内 MCP 工具引擎（cad_* 工具集）
+│   ├── CadAI.Host.AutoCAD  AutoCAD 插件入口、Ribbon、命令与关于窗口
+│   └── CadAI.Tests         xUnit 单元测试工程
 ├── skills/
-│   └── dwgai/              AutoCAD domain skill pack loaded on demand
+│   └── dwgai/              AutoCAD 领域技能包（按需加载）
 ├── docs/
-│   └── images/             Bilingual GUI screenshots
-├── Directory.Build.props   Shared version and AutoCAD SDK reference resolution
-├── build.ps1               Build, test, local bundle deploy, and release packaging script
-└── CADAI.sln               Visual Studio solution
+│   └── images/             中英文界面截图
+├── Directory.Build.props   统一版本与 AutoCAD SDK 引用解析
+├── build.ps1               构建、测试、本地 Bundle 部署与发布打包脚本
+└── CADAI.sln               Visual Studio 解决方案
 ```
 
-## Community & Support
+## 社区与支持
 
-- GitHub Issues & Pull Requests: [https://github.com/zly258/CADAI/issues](https://github.com/zly258/CADAI/issues)
-- Author: [zly258](https://github.com/zly258)
-- Sponsor: [Afdian](https://ifdian.net/order/create?user_id=3db8e630e6dc11f1b37452540025c377)
+- GitHub Issues 与 Pull Requests：[https://github.com/zly258/CADAI/issues](https://github.com/zly258/CADAI/issues)
+- 作者：[zly258](https://github.com/zly258)
+- 赞助支持：[爱发电 (Afdian)](https://ifdian.net/order/create?user_id=3db8e630e6dc11f1b37452540025c377)
 
-## License
+## 开源许可
 
-This project is licensed under the [GNU General Public License v3.0 (GPL-3.0-only)](./LICENSE).
+本项目基于 [GNU General Public License v3.0 (GPL-3.0-only)](./LICENSE) 开源。
