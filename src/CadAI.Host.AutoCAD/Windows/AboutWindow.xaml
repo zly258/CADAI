@@ -19,11 +19,11 @@
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Background" Value="#3B82F6"/>
-            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="Padding" Value="14,6"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5"
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -53,6 +53,77 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#E11D48"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SoftSecondaryButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#374151"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#D1D5DB"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="16,6"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#F9FAFB"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#9CA3AF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#F3F4F6"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#9CA3AF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SoftCheckBox" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#4B5563"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="Box" Width="16" Height="16" CornerRadius="4" Background="White"
+                                    BorderBrush="#CBD5E1" BorderThickness="1" VerticalAlignment="Center">
+                                <Path x:Name="CheckMark" Data="M 3,8 L 6.5,11.5 L 13,4" Stroke="White"
+                                      StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round" Visibility="Collapsed"
+                                      VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            </Border>
+                            <ContentPresenter Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#3B82F6"/>
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#3B82F6"/>
+                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#93C5FD"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -132,10 +203,8 @@
             <!-- 启动提示与更新 -->
             <TextBlock x:Name="PrefHeadText" Text="启动提示与更新" FontSize="13" FontWeight="SemiBold"
                        Foreground="{StaticResource TextPrimary}"/>
-            <CheckBox x:Name="ChkUpdate" Content="启动时检查更新（发现新版本时提示）" FontSize="12"
-                      Foreground="{StaticResource TextBody}" Margin="0,6,0,0" Cursor="Hand"/>
-            <CheckBox x:Name="ChkSponsor" Content="显示赞助提示（每 7 天最多一次）" FontSize="12"
-                      Foreground="{StaticResource TextBody}" Margin="0,4,0,0" Cursor="Hand"/>
+            <CheckBox x:Name="ChkUpdate" Content="启动时检查更新（发现新版本时提示）" Style="{StaticResource SoftCheckBox}" Margin="0,6,0,0" Cursor="Hand"/>
+            <CheckBox x:Name="ChkSponsor" Content="显示赞助提示（每 7 天最多一次）" Style="{StaticResource SoftCheckBox}" Margin="0,4,0,0" Cursor="Hand"/>
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                 <Button x:Name="CheckNowButton" Style="{StaticResource SoftPrimaryButton}"
                         Content="立即检查更新" VerticalAlignment="Center" Click="CheckNow_Click"/>
@@ -178,7 +247,7 @@
             <Grid Margin="0,12,0,0">
                 <TextBlock x:Name="CopyrightText" FontSize="11"
                            Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
-                <Button x:Name="CloseButton" Content="关闭" MinWidth="72" Padding="12,4"
+                <Button x:Name="CloseButton" Content="关闭" MinWidth="72" Style="{StaticResource SoftSecondaryButton}"
                         HorizontalAlignment="Right" Click="Close_Click"/>
             </Grid>
         </StackPanel>

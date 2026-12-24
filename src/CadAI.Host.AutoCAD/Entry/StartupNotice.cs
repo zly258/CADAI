@@ -12,6 +12,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Markup;
 
 namespace CadAI.Host.AutoCAD
 {
@@ -550,6 +551,150 @@ namespace CadAI.Host.AutoCAD
             return BuildNoticeWindow(update, sponsor, zh);
         }
 
+        private const string UnifiedStylesXaml = @"
+<ResourceDictionary xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+                    xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+  <Style x:Key=""SoftPrimaryButton"" TargetType=""Button"">
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""Foreground"" Value=""White""/>
+    <Setter Property=""FontSize"" Value=""12""/>
+    <Setter Property=""FontWeight"" Value=""SemiBold""/>
+    <Setter Property=""Background"" Value=""#3B82F6""/>
+    <Setter Property=""Padding"" Value=""14,6""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""Button"">
+          <Border x:Name=""Bd"" Background=""{TemplateBinding Background}"" CornerRadius=""6"" Padding=""{TemplateBinding Padding}"">
+            <ContentPresenter HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""Bd"" Property=""Background"" Value=""#2563EB""/></Trigger>
+            <Trigger Property=""IsPressed"" Value=""True""><Setter TargetName=""Bd"" Property=""Background"" Value=""#1D4ED8""/></Trigger>
+            <Trigger Property=""IsEnabled"" Value=""False""><Setter TargetName=""Bd"" Property=""Background"" Value=""#93C5FD""/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key=""SoftRoseButton"" TargetType=""Button"">
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""Foreground"" Value=""White""/>
+    <Setter Property=""FontSize"" Value=""12""/>
+    <Setter Property=""FontWeight"" Value=""SemiBold""/>
+    <Setter Property=""Background"" Value=""#F43F5E""/>
+    <Setter Property=""Height"" Value=""36""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""Button"">
+          <Border x:Name=""Bd"" Background=""{TemplateBinding Background}"" CornerRadius=""6"">
+            <ContentPresenter HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""Bd"" Property=""Background"" Value=""#E11D48""/></Trigger>
+            <Trigger Property=""IsPressed"" Value=""True""><Setter TargetName=""Bd"" Property=""Background"" Value=""#BE123C""/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key=""SoftSecondaryButton"" TargetType=""Button"">
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""Foreground"" Value=""#374151""/>
+    <Setter Property=""FontSize"" Value=""12""/>
+    <Setter Property=""FontWeight"" Value=""SemiBold""/>
+    <Setter Property=""Background"" Value=""White""/>
+    <Setter Property=""BorderBrush"" Value=""#D1D5DB""/>
+    <Setter Property=""BorderThickness"" Value=""1""/>
+    <Setter Property=""Padding"" Value=""16,6""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""Button"">
+          <Border x:Name=""Bd"" Background=""{TemplateBinding Background}"" BorderBrush=""{TemplateBinding BorderBrush}""
+                  BorderThickness=""{TemplateBinding BorderThickness}"" CornerRadius=""6"" Padding=""{TemplateBinding Padding}"">
+            <ContentPresenter HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property=""IsMouseOver"" Value=""True""><Setter TargetName=""Bd"" Property=""Background"" Value=""#F9FAFB""/><Setter TargetName=""Bd"" Property=""BorderBrush"" Value=""#9CA3AF""/></Trigger>
+            <Trigger Property=""IsPressed"" Value=""True""><Setter TargetName=""Bd"" Property=""Background"" Value=""#F3F4F6""/></Trigger>
+            <Trigger Property=""IsEnabled"" Value=""False""><Setter Property=""Foreground"" Value=""#9CA3AF""/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key=""SoftLinkButton"" TargetType=""Button"">
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""Foreground"" Value=""#2563EB""/>
+    <Setter Property=""FontSize"" Value=""12""/>
+    <Setter Property=""Background"" Value=""Transparent""/>
+    <Setter Property=""BorderThickness"" Value=""0""/>
+    <Setter Property=""Padding"" Value=""0,2""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""Button"">
+          <Border Background=""Transparent"" Padding=""{TemplateBinding Padding}"">
+            <ContentPresenter HorizontalAlignment=""Left"" VerticalAlignment=""Center""/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property=""IsMouseOver"" Value=""True""><Setter Property=""Foreground"" Value=""#1D4ED8""/></Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key=""SoftLinkMuted"" TargetType=""Button"" BasedOn=""{StaticResource SoftLinkButton}"">
+    <Setter Property=""Foreground"" Value=""#9CA3AF""/>
+    <Style.Triggers>
+      <Trigger Property=""IsMouseOver"" Value=""True""><Setter Property=""Foreground"" Value=""#6B7280""/></Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key=""SoftCheckBox"" TargetType=""CheckBox"">
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""Foreground"" Value=""#4B5563""/>
+    <Setter Property=""FontSize"" Value=""12""/>
+    <Setter Property=""Template"">
+      <Setter.Value>
+        <ControlTemplate TargetType=""CheckBox"">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width=""Auto""/>
+              <ColumnDefinition Width=""*""/>
+            </Grid.ColumnDefinitions>
+            <Border x:Name=""Box"" Width=""16"" Height=""16"" CornerRadius=""4"" Background=""White""
+                    BorderBrush=""#CBD5E1"" BorderThickness=""1"" VerticalAlignment=""Center"">
+              <Path x:Name=""CheckMark"" Data=""M 3,8 L 6.5,11.5 L 13,4"" Stroke=""White"" StrokeThickness=""2""
+                    StrokeStartLineCap=""Round"" StrokeEndLineCap=""Round"" StrokeLineJoin=""Round""
+                    Visibility=""Collapsed"" VerticalAlignment=""Center"" HorizontalAlignment=""Center""/>
+            </Border>
+            <ContentPresenter Grid.Column=""1"" Margin=""6,0,0,0"" VerticalAlignment=""Center""/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property=""IsChecked"" Value=""True"">
+              <Setter TargetName=""Box"" Property=""Background"" Value=""#3B82F6""/>
+              <Setter TargetName=""Box"" Property=""BorderBrush"" Value=""#3B82F6""/>
+              <Setter TargetName=""CheckMark"" Property=""Visibility"" Value=""Visible""/>
+            </Trigger>
+            <Trigger Property=""IsMouseOver"" Value=""True"">
+              <Setter TargetName=""Box"" Property=""BorderBrush"" Value=""#93C5FD""/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>";
+
+        private static void EnsureStyles(Window win)
+        {
+            try
+            {
+                if (win.Resources.Contains("SoftPrimaryButton")) return;
+                var dict = (ResourceDictionary)XamlReader.Parse(UnifiedStylesXaml);
+                win.Resources.MergedDictionaries.Add(dict);
+            }
+            catch { }
+        }
+
         // ---------- WPF 窗口（柔和原生风格） ----------
         public static Window BuildNoticeWindow(NoticeUpdateInfo update, bool sponsor, bool zh = true)
         {
@@ -568,6 +713,7 @@ namespace CadAI.Host.AutoCAD
 
             var root = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
             win.Content = root;
+            EnsureStyles(win);
 
             // 顶部应用信息
             var header = new Grid();
@@ -598,7 +744,7 @@ namespace CadAI.Host.AutoCAD
 
             // 更新区
             if (update != null)
-                root.Children.Add(BuildUpdateCard(update, zh));
+                root.Children.Add(BuildUpdateCard(win, update, zh));
 
             // 赞助区
             if (sponsor)
@@ -611,7 +757,7 @@ namespace CadAI.Host.AutoCAD
                 var chk = new CheckBox
                 {
                     Content = zh ? "不再显示赞助提示" : "Don't show sponsor prompt again",
-                    FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0x4B, 0x55, 0x63)),
+                    Style = (Style)win.FindResource("SoftCheckBox"),
                     VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand,
                 };
                 chk.Checked += delegate { SponsorDontShow = true; };
@@ -620,7 +766,8 @@ namespace CadAI.Host.AutoCAD
             }
             var later = new Button
             {
-                Content = zh ? "稍后" : "Later", MinWidth = 72, Padding = new Thickness(12, 4, 12, 4),
+                Content = zh ? "稍后" : "Later", MinWidth = 72,
+                Style = (Style)win.FindResource("SoftSecondaryButton"),
                 HorizontalAlignment = HorizontalAlignment.Right,
             };
             later.Click += delegate { win.Close(); };
@@ -629,7 +776,7 @@ namespace CadAI.Host.AutoCAD
             return win;
         }
 
-        private static Border BuildUpdateCard(NoticeUpdateInfo update, bool zh)
+        private static Border BuildUpdateCard(Window win, NoticeUpdateInfo update, bool zh)
         {
             var card = new Border
             {
@@ -704,9 +851,8 @@ namespace CadAI.Host.AutoCAD
                     {
                         Content = string.Format(zh ? "展开全部（{0} 条）▾" : "Show all ({0}) ▾", notes.Count),
                         Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
-                        Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                        Foreground = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)), Cursor = System.Windows.Input.Cursors.Hand,
-                        Padding = new Thickness(0, 2, 0, 2), FontSize = 12,
+                        Style = (Style)win.FindResource("SoftLinkButton"),
+                        Cursor = System.Windows.Input.Cursors.Hand,
                     };
                     toggle.Click += delegate
                     {
@@ -724,10 +870,10 @@ namespace CadAI.Host.AutoCAD
             actions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var view = MakeLinkButton(zh ? "查看更新内容" : "View release notes", new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)));
+            var view = MakeLinkButton(win, zh ? "查看更新内容" : "View release notes", "SoftLinkButton");
             view.Click += delegate { OpenUrl(update.NotesUrl); };
             left.Children.Add(view);
-            var skip = MakeLinkButton(zh ? "跳过此版本" : "Skip this version", new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)));
+            var skip = MakeLinkButton(win, zh ? "跳过此版本" : "Skip this version", "SoftLinkMuted");
             skip.Margin = new Thickness(12, 0, 0, 0);
             skip.Click += delegate { SkipVersion(update.Version); Window w = Window.GetWindow(card); if (w != null) w.Close(); };
             left.Children.Add(skip);
@@ -735,9 +881,7 @@ namespace CadAI.Host.AutoCAD
             var dl = new Button
             {
                 Content = zh ? "前往下载" : "Download",
-                Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold,
-                Background = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)),
-                BorderThickness = new Thickness(0), Padding = new Thickness(14, 6, 14, 6),
+                Style = (Style)win.FindResource("SoftPrimaryButton"),
                 HorizontalAlignment = HorizontalAlignment.Right,
             };
             dl.Click += delegate { OpenUrl(update.DownloadUrl); };
@@ -747,13 +891,13 @@ namespace CadAI.Host.AutoCAD
             return card;
         }
 
-        private static Button MakeLinkButton(string text, Brush foreground)
+        private static Button MakeLinkButton(Window win, string text, string styleKey)
         {
             return new Button
             {
-                Content = text, Foreground = foreground, FontSize = 12,
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                Padding = new Thickness(0, 2, 0, 2), Cursor = System.Windows.Input.Cursors.Hand,
+                Content = text,
+                Style = (Style)win.FindResource(styleKey),
+                Cursor = System.Windows.Input.Cursors.Hand,
             };
         }
 
@@ -833,9 +977,7 @@ namespace CadAI.Host.AutoCAD
             var sponsorBtn = new Button
             {
                 Content = zh ? "♥  爱发电赞助" : "♥  Sponsor via Afdian",
-                Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold,
-                Background = new SolidColorBrush(Color.FromRgb(0xF4, 0x3F, 0x5E)),
-                BorderThickness = new Thickness(0), Height = 36,
+                Style = (Style)win.FindResource("SoftRoseButton"),
             };
             sponsorBtn.Click += delegate { OpenUrl(c.SponsorUrl); };
             right.Children.Add(sponsorBtn);
