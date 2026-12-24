@@ -1,3 +1,7 @@
+using System;
+using System.Windows;
+using AcadApp = Autodesk.AutoCAD.ApplicationServices.Application;
+
 namespace CadAI.Host.AutoCAD
 {
     /// <summary>
@@ -19,9 +23,41 @@ namespace CadAI.Host.AutoCAD
             ShowPrompt = (caption, message, directory, reachable) => CadAI.Core.UpdatePrompt.Show(caption, message, directory, reachable),
         };
 
-        /// <summary>启动后台检查；未配置更新目录时直接返回。</summary>
+        /// <summary>启动后台检查：GitHub Release 更新 + 每周赞助提示（同一窗口）；原共享目录更新保留为可选。</summary>
         public static void CheckAsync()
         {
+            try
+            {
+                StartupNotice.Config = new NoticeConfig
+                {
+                    AppName = "CADAI",
+                    ProductSlug = "CADAI",
+                    Repo = "zly258/CADAI",
+                    Subtitle = "AutoCAD 智能对话助手与 MCP 工具套件",
+                    Description = "面向 Autodesk AutoCAD（2019–2026）的开源 CAD 智能对话、弹窗看门狗与 MCP 工具套件。",
+                    CurrentVersion = VersionInfo.Version,
+                    GiteeUrl = "https://gitee.com/zhangly1403/CADAI",
+                    LicenseName = "GPL-3.0 License",
+                };
+                StartupNotice.InvokeOnUi = delegate(Action action)
+                {
+                    EventHandler handler = null;
+                    handler = delegate(object sender, EventArgs e)
+                    {
+                        try { AcadApp.Idle -= handler; } catch { }
+                        try { action(); } catch { }
+                    };
+                    AcadApp.Idle += handler;
+                };
+                StartupNotice.ScheduleStartupCheck(delegate(Window win)
+                {
+                    try { WindowService.OwnToAcad(win, modal: false); } catch { }
+                    win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                    win.Show();
+                });
+            }
+            catch { }
+
             if (string.IsNullOrWhiteSpace(Options.SharePath)) return;
             CadAI.Core.UpdateChecker.BeginCheckAsync(Options);
         }

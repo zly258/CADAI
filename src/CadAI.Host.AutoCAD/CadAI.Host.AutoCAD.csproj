@@ -76,6 +76,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="Resources\alipay_qr.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="..\..\skills\dwgai\**\*.*">
       <Link>skills\dwgai\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

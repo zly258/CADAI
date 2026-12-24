@@ -184,3 +184,11 @@ CADAI/
 ## 开源许可
 
 本项目基于 [GNU General Public License v3.0 (GPL-3.0-only)](./LICENSE) 开源。
+
+## 启动提示、更新与赞助
+
+- **下载渠道**：[GitHub Releases](https://github.com/zly258/CADAI/releases)（主）｜ [Gitee 镜像](https://gitee.com/zhangly1403/CADAI) ｜ [百度网盘（提取码 dnwm）](https://pan.baidu.com/s/{1iJSH0z4QNAA484NPdoNZqA}?pwd=dnwm)
+- **问题反馈**：[zhangly1403@qq.com](mailto:zhangly1403@qq.com)
+- **赞助支持**：支付宝扫码赞助（程序内「关于」窗口展示二维码）｜ [爱发电](https://ifdian.net/order/create?user_id=3db8e630e6dc11f1b37452540025c377)
+- **启动提示规则**：首次启动显示赞助提示，之后每 7 天最多一次；勾选「不再显示赞助提示」仅关闭赞助提示，更新提示仍会正常显示；可在「关于」窗口中重新开启自动提示，或点击「立即检查更新」手动检查；断网/超时静默跳过，仅请求 GitHub Release API，无遥测。
+
