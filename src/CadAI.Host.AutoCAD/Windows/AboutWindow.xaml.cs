@@ -26,7 +26,7 @@ namespace CadAI.Host.AutoCAD
             };
             ApplyContent();
 
-            try { WindowPlacement.CenterOnOwnerScreen(this); } catch { }
+            try { StartupNotice.CenterWindowOnScreen(this); } catch { }
         }
 
         private static bool Zh { get { return !UiLanguage.IsEnglish; } }
@@ -135,7 +135,6 @@ namespace CadAI.Host.AutoCAD
                             UpdateCheckStatus(zh ? "发现新版本 v" + info.Version : "New version v" + info.Version + " found");
                             Window win = StartupNotice.BuildNoticeWindow(info, !StartupNotice.SponsorDontShow, zh);
                             try { WindowService.OwnToAcad(win, modal: false); } catch { }
-                            win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
                             win.Show();
                         }
                         else if (ok)

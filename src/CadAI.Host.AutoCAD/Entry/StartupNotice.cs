@@ -684,6 +684,47 @@ namespace CadAI.Host.AutoCAD
   </Style>
 </ResourceDictionary>";
 
+        /// <summary>让窗口在首次显示时居中到宿主（AutoCAD/ZWCAD）所在显示器的工作区。</summary>
+        public static void CenterWindowOnScreen(Window win)
+        {
+            if (win == null) return;
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            RoutedEventHandler onLoaded = null;
+            onLoaded = delegate(object s, RoutedEventArgs e)
+            {
+                try { PositionWindowOnScreen(win); } catch { }
+            };
+            win.Loaded += onLoaded;
+        }
+
+        private static void PositionWindowOnScreen(Window win)
+        {
+            IntPtr host = IntPtr.Zero;
+            try { host = Process.GetCurrentProcess().MainWindowHandle; } catch { }
+            System.Windows.Forms.Screen scr = host != IntPtr.Zero
+                ? System.Windows.Forms.Screen.FromHandle(host)
+                : System.Windows.Forms.Screen.PrimaryScreen;
+            if (scr == null) return;
+            System.Drawing.Rectangle work = scr.WorkingArea;
+
+            Matrix fromDevice = Matrix.Identity;
+            PresentationSource source = PresentationSource.FromVisual(win);
+            if (source != null && source.CompositionTarget != null)
+                fromDevice = source.CompositionTarget.TransformFromDevice;
+            Point tl = fromDevice.Transform(new Point(work.Left, work.Top));
+            Point br = fromDevice.Transform(new Point(work.Right, work.Bottom));
+            double areaW = br.X - tl.X;
+            double areaH = br.Y - tl.Y;
+            if (areaW <= 0 || areaH <= 0) return;
+
+            double w = win.ActualWidth > 0 && !double.IsNaN(win.ActualWidth) ? win.ActualWidth : win.Width;
+            double h = win.ActualHeight > 0 && !double.IsNaN(win.ActualHeight) ? win.ActualHeight : win.Height;
+            if (w > areaW) { win.MaxWidth = areaW; win.Width = areaW; w = areaW; }
+            if (h > areaH) { win.MaxHeight = areaH; win.Height = areaH; h = areaH; }
+            win.Left = tl.X + Math.Max(0, (areaW - w) / 2);
+            win.Top = tl.Y + Math.Max(0, (areaH - h) / 2);
+        }
+
         private static void EnsureStyles(Window win)
         {
             try
@@ -705,7 +746,7 @@ namespace CadAI.Host.AutoCAD
                 Width = 560,
                 SizeToContent = SizeToContent.Height,
                 ResizeMode = ResizeMode.NoResize,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                WindowStartupLocation = WindowStartupLocation.Manual,
                 ShowInTaskbar = false,
                 Background = Brushes.White,
                 FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
@@ -773,6 +814,7 @@ namespace CadAI.Host.AutoCAD
             later.Click += delegate { win.Close(); };
             footer.Children.Add(later);
             root.Children.Add(footer);
+            CenterWindowOnScreen(win);
             return win;
         }
 

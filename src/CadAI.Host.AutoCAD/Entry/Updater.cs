@@ -52,7 +52,6 @@ namespace CadAI.Host.AutoCAD
                 StartupNotice.ScheduleStartupCheck(delegate(Window win)
                 {
                     try { WindowService.OwnToAcad(win, modal: false); } catch { }
-                    win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
                     win.Show();
                 });
             }
