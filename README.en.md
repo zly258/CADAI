@@ -7,186 +7,123 @@
 </p>
 
 <p align="center">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-22C55E?style=flat-square" alt="License: GPL-3.0"></a> <img src="https://img.shields.io/badge/AutoCAD-2019--2026-0696D7?style=flat-square" alt="AutoCAD 2019-2026"> <img src="https://img.shields.io/badge/.NET-4.8%20%7C%208.0-512BD4?style=flat-square" alt=".NET Framework 4.8 and .NET 8.0"> <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square" alt="Platform: Windows x64">
+  <a href="https://github.com/zly258/CADAI/releases/latest"><img src="https://img.shields.io/github/v/release/zly258/CADAI?style=flat-square&color=F59E0B&label=Release" alt="Latest Release"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-22C55E?style=flat-square" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/AutoCAD-2019--2026-0696D7?style=flat-square" alt="AutoCAD 2019-2026">
+  <img src="https://img.shields.io/badge/.NET-4.8%20%7C%208.0-512BD4?style=flat-square" alt=".NET 4.8 / 8.0">
+  <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square" alt="Windows x64">
 </p>
 
-CADAI embeds an AI chat workbench directly inside Autodesk AutoCAD. You can inspect drawings, repair missing fonts, batch-edit text, align annotations, draw and dimension geometry, read/write Excel and PDF files, and export layouts to PDF using natural language. Every drawing modification runs inside an AutoCAD document lock and transaction undo group so a single `Ctrl+Z` reverts the entire turn.
-
-## Highlights
-
-| Highlight | Why it matters |
-|---|---|
-| OpenAI-compatible AI chat core (`CadAI.Core`) | Connects to any OpenAI-compatible API or local Ollama endpoint with streaming output, reasoning-level switching, context compaction, loop-recovery auto-retry, attachments, and dual-mode voice input. |
-| In-process AutoCAD MCP tool engine (`CadAI.Mcp.AutoCAD`) | Executes drawing inspection, font auditing/repair, layer/block/layout management, geometry drawing, dimensioning, text alignment, and PDF/Excel I/O directly inside AutoCAD with scoped tool selection (`CadToolScopePolicy`) and on-demand skills (`skills/dwgai/`). |
-| Out-of-process modal dialog watchdog (`CadAI.ModalAgent`) | Prevents AutoCAD modal dialogs from blocking the main thread and stalling multi-step AI runs: monitors dialogs out-of-process, applies hot-reloaded whitelist rules (`modal-agent.user.json`) first, delegates unmatched dialogs with screenshots to AI safety decisions, and blocks file dialogs and destructive buttons. |
-| Bilingual UI with one-click Ribbon switch | Full Chinese (`zh-CN`) and English (`en-US`) localization across the Ribbon, Chat, Settings, and About windows via the Ribbon toggle or `CADLANG` command. |
-| Multi-version AutoCAD bundle (`CadAI.Host.AutoCAD`) | Dual-targeted for `net48` (AutoCAD 2019-2024) and `net8.0-windows` (AutoCAD 2025-2026), packaged as a standard `CADAI.bundle` with DPAPI-encrypted local API key storage. |
+CADAI embeds an AI chat workbench directly inside Autodesk AutoCAD. Use natural language to audit the current DWG, fix missing fonts, batch-edit text, align paragraphs, draw and dimension geometry, read/write Excel/PDF and export layouts to PDF. Every modification is wrapped in document locks and transactions within a single undo group — one `Ctrl+Z` reverts the entire turn.
 
 ## Interface
 
-### CAD AI Chat
+| CAD AI Chat | Settings (model / runtime / voice / modal guard) |
+|---|---|
+| ![CADAI chat](./docs/images/chat-zh.png) | ![CADAI settings](./docs/images/settings-zh.png) |
 
-![CADAI English Chat Interface](./docs/images/chat-en.png)
+## Highlights
 
-### Settings (Model, Runtime, Voice Input, and Modal Guard)
-
-![CADAI English Settings Interface](./docs/images/settings-en.png)
+| Feature | Description |
+|---|---|
+| OpenAI-compatible chat core (`CadAI.Core`) | Works with any OpenAI-compatible gateway and local Ollama: streaming output, model/reasoning-level switch, context compaction, reasoning-loop recovery, attachments and dual-mode voice input. |
+| In-process MCP tool engine (`CadAI.Mcp.AutoCAD`) | `cad_*` tools for auditing, font repair, layers/blocks/layouts, geometry, dimensions, text layout and Excel/PDF I/O, with tool-scope narrowing and on-demand skill packs. |
+| Out-of-process modal guard (`CadAI.ModalAgent`) | Monitors AutoCAD modal dialogs: whitelist first, AI screenshot-assisted decisions as fallback, hard blocks for file dialogs and dangerous buttons. |
+| Bilingual UI | Full Chinese/English switching for Ribbon, chat, settings and About, live via `CADLANG` or the Ribbon button. |
+| Multi-version bundle | Dual-target builds (`net48` for AutoCAD 2019-2024, `net8.0-windows` for 2025-2026) loaded as a standard `CADAI.bundle`; API keys encrypted with DPAPI. |
 
 ## Architecture
 
-```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       Autodesk AutoCAD (2019-2026)                      │
-│                                                                         │
-│  ┌────────────────────────────────┐   ┌──────────────────────────────┐  │
-│  │       CadAI.Host.AutoCAD       │   │        CadAI.Core (WPF)      │  │
-│  │  Ribbon / Commands / About     │──▶│  AiChatView / AiSettingsWin  │  │
-│  │  CADCHAT / CADCHATCFG / CADLANG│   │  AgentSession / StreamClient │  │
-│  └───────────────┬────────────────┘   └──────────────┬───────────────┘  │
-│                  │                                   │                  │
-│                  │ in-process tool dispatch          │ HTTPS / JSON     │
-│                  ▼                                   ▼                  │
-│  ┌────────────────────────────────┐   ┌──────────────────────────────┐  │
-│  │       CadAI.Mcp.AutoCAD        │   │  OpenAI-Compatible / Ollama  │  │
-│  │  cad_* Tools + skills/dwgai/   │   │  LLM & Speech API Endpoints  │  │
-│  └───────────────┬────────────────┘   └──────────────────────────────┘  │
-│                  │                                                      │
-└──────────────────┼──────────────────────────────────────────────────────┘
-                   │ Named Pipe (AI safety decision bridge)
-                   ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    CadAI.ModalAgent (Out-of-Process)                    │
-│  UI Automation modal monitor + whitelist rules + modal-agent.user.json  │
-└─────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph ACAD["Autodesk AutoCAD (2019-2026)"]
+        Host["CadAI.Host.AutoCAD<br/>Ribbon / Commands / About"]
+        Core["CadAI.Core (WPF)<br/>Chat / Settings / AgentSession / StreamClient"]
+        Mcp["CadAI.Mcp.AutoCAD<br/>cad_* tools + skills/dwgai/"]
+    end
+    LLM["OpenAI-Compatible / Ollama<br/>LLM & Speech API"]
+    Agent["CadAI.ModalAgent (out-of-process)<br/>UI Automation + whitelist rules"]
+    Host --> Core
+    Host --> Mcp
+    Core -->|HTTPS / JSON| LLM
+    Core -->|Named pipe| Agent
+    Mcp --> Host
 ```
 
 ## Quick Install
 
-### Prerequisites
+**Option 1: Windows installer (recommended)**
 
-- Windows 10 / 11 (x64)
-- Autodesk AutoCAD 2019-2026
-- [.NET SDK 8.0+](https://dotnet.microsoft.com/download) and [PowerShell 7 (`pwsh`)](https://github.com/PowerShell/PowerShell) (when building from source)
+Download `CADAI-Setup-v<version>.exe` from [GitHub Releases](https://github.com/zly258/CADAI/releases/latest) and run it; it deploys `CADAI.bundle` to `C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle`.
 
-### Build and install locally from source
+**Option 2: Manual bundle install**
 
-Close AutoCAD before building or deploying so plugin DLLs are not locked:
+Extract `CADAI-v<version>-AutoCAD2019-2026.zip` and copy `CADAI.bundle` to `C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle`.
 
-```pwsh
-# Build net48 + net8.0-windows, run all unit tests, and deploy CADAI.bundle
-pwsh -ExecutionPolicy Bypass -File .\build.ps1
+**Option 3: Build from source**
 
-# Build, test, deploy, and package dist/CADAI.bundle + release zip
-pwsh -ExecutionPolicy Bypass -File .\build.ps1 -Publish
-
-# Build and test only (without deploying to AutoCAD)
-pwsh -ExecutionPolicy Bypass -File .\build.ps1 -NoDeploy
-```
-
-The deploy script installs `CADAI.bundle` to `C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle` (or `%APPDATA%\Autodesk\ApplicationPlugins\CADAI.bundle` when running without administrator privileges) and removes duplicate copies.
-
-### Windows Installer (Recommended)
-
-Download `CADAI-Setup-v1.0.1.exe` from [GitHub Releases](https://github.com/zly258/CADAI/releases) and run the installer. It automatically deploys `CADAI.bundle` to `C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle`, cleans duplicate copies, and clears stale AutoCAD plugin registry cache.
-
-### Manual bundle installation
-
-Extract the packaged `CADAI.bundle` folder from `CADAI-v1.0.1-AutoCAD2019-2026.zip` into:
-
-```text
-C:\Program Files\Autodesk\ApplicationPlugins\CADAI.bundle
-```
-
-To build the `.exe` installer locally with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+Requires .NET SDK 8.0+ and PowerShell 7; close AutoCAD first:
 
 ```pwsh
-pwsh -ExecutionPolicy Bypass -File .\build.ps1 -Publish
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\installer\CADAI.iss
+pwsh -ExecutionPolicy Bypass -File .\build.ps1            # build + test + deploy
+pwsh -ExecutionPolicy Bypass -File .\build.ps1 -Publish   # also package release artifacts
+pwsh -ExecutionPolicy Bypass -File .\build.ps1 -NoDeploy  # build & test only
 ```
+
+**Downloads**: [GitHub Releases](https://github.com/zly258/CADAI/releases/latest) (primary) | [Baidu Netdisk (code `dnwm`)](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) | [Gitee mirror](https://gitee.com/zhangly1403/CADAI)
+
+**Requirements**: Windows 10/11 x64; Autodesk AutoCAD 2019-2026.
 
 ## Quick Start
 
-1. Launch AutoCAD (2019-2026). The **CADAI** tab appears automatically on the Ribbon.
-2. Click **Settings** on the Ribbon (or run `CADCHATCFG`), enter your OpenAI-compatible API Base URL, optional API Key, and click **Fetch Models** to select a model, then click **Save**.
-3. Click **CAD AI Chat** on the Ribbon (or run `CADCHAT`) to open the chat window.
-4. Type a natural-language instruction for the active drawing, for example:
-   - `Inspect this drawing for issues and count entities per layer`
-   - `Find missing SHX/TrueType fonts and replace them with available fonts`
-   - `Export Layout1 to a high-resolution PDF and save the drawing`
-5. Press `Ctrl+Z` in AutoCAD at any time to undo all drawing edits made in the last turn.
+1. Start AutoCAD (2019-2026); the **CADAI** Ribbon tab loads automatically.
+2. Open **Settings** (`CADCHATCFG`), enter an OpenAI-compatible API URL and optional key, fetch and select a model, then save.
+3. Open **CAD AI Chat** (`CADCHAT`) and give natural-language instructions, e.g. "audit the current drawing and count entities per layer".
+4. Press `Ctrl+Z` in AutoCAD to undo the entire turn if needed.
 
-## Key Capabilities
+## Common Commands
 
-### 1. Modal Guard & Auto-Handling (`CadAI.ModalAgent`)
-
-During batch drawing edits or automated exports in AutoCAD, unexpected modal dialogs (such as missing-font prompts or confirmation boxes) can block the UI thread and stall the AI tool pipeline. `CadAI.ModalAgent` runs as an isolated watchdog process with three layers of protection:
-
-- **Whitelist-first with hot reload**: Matches built-in and custom whitelist rules first. Rules edited under **Settings -> Modal Guard** are saved to `%APPDATA%\CADAI\AutoCAD\modal-agent.user.json` and hot-applied immediately.
-- **Screenshot-assisted AI fallback**: Unmatched dialogs are sent over a named pipe with dialog text and a captured screenshot to the host AI for a safe decision (falling back to no-op on timeout).
-- **Multi-layer safety gates**:
-  - **File dialog protection**: Open/Save/Save As/Browse file pickers are never clicked automatically.
-  - **Destructive button blocking**: AI decisions matching high-risk labels (`delete`, `remove`, `clear`, `overwrite`, `replace`, `discard`, `donotsave`, and Chinese equivalents) are automatically denied.
-  - **Noise & loop guards**: Ignores IME/system noise windows and the main AutoCAD frame window, and caps auto-clicks per dialog (default: 3 attempts).
-
-### 2. Voice Input (Offline Local / Whisper API)
-
-Speak drawing or inspection instructions directly in the CAD chat panel:
-
-- **How to use**: Click the voice button in the chat view to start recording/dictation, then click again to stop and insert the transcribed text into the input box (up to 120 seconds per capture).
-- **Dual recognition modes** (switchable under **Settings -> Voice Input**, with built-in microphone and endpoint connectivity tests):
-  - **Local offline (`local`)**: Uses Windows local offline speech recognition with no extra network or API key required.
-  - **API transcription (`api`)**: Records locally and sends audio to an OpenAI/Whisper-compatible `/audio/transcriptions` endpoint (default model: `whisper-1`), supporting an independent base URL and `VoiceApiKey` encrypted at rest via Windows DPAPI (`CurrentUser`).
-
-## AutoCAD Commands
-
-| Command | Description |
+| Command | Purpose |
 |---|---|
-| `CADCHAT` | Open or focus the CAD AI Chat window |
-| `CADCHATCFG` | Open Settings (model endpoint, runtime parameters, voice input, modal guard) |
-| `CADLANG` | Toggle UI language between English (`en-US`) and Simplified Chinese (`zh-CN`) |
-| `CADWORKSPACE` | Open the local conversation workspace directory (`Documents\CADAI`) |
-| `CADABOUT` | Open the About window |
-| `CADRIBBON` | Manually reload the CADAI Ribbon tab |
+| `CADCHAT` | Open or focus the CAD AI chat window |
+| `CADCHATCFG` | Open settings (model, runtime, voice, modal guard) |
+| `CADLANG` | Toggle Chinese / English UI |
+| `CADWORKSPACE` | Open the local chat workspace folder |
+| `CADABOUT` / `CADRIBBON` | About window / remount Ribbon |
 
-## Configuration
+## Documentation
 
-- **User settings**: Stored at `%APPDATA%\CADAI\AutoCAD\ai-settings.json`. API keys (`ApiKey`, `VoiceApiKey`) are encrypted at rest with Windows DPAPI (`CurrentUser`).
-- **Model configuration**: No default model is pre-selected. Configure your endpoint URL (for example `http://127.0.0.1:11434/v1` for Ollama or any OpenAI-compatible gateway) and fetch or enter a model ID in `CADCHATCFG`.
-- **Reasoning loop guard**: Configurable under **Settings -> Runtime** (`AutoRetryOnReasoningLoop`, `MaxRepetitionRecoveryAttempts`).
-- **ModalAgent rules**: Configurable under **Settings -> Modal Guard**. Custom whitelist rules are written to `%APPDATA%\CADAI\AutoCAD\modal-agent.user.json` and hot-applied immediately on save.
-- **Voice input**: Supports offline Windows local speech recognition (`local`) and OpenAI/Whisper-compatible `/audio/transcriptions` endpoints (`api`).
-
-## Repository Structure
+| Topic | Content | Link |
+|---|---|---|
+| Key capabilities | Modal guard safety layers, dual-mode voice input | [docs/FEATURES.en.md](./docs/FEATURES.en.md) / [中文](./docs/FEATURES.md) |
+| Configuration | Config files, DPAPI encryption, model service, retry and guard rules | [docs/CONFIG.en.md](./docs/CONFIG.en.md) / [中文](./docs/CONFIG.md) |
+| Repository layout | Source folders and build script | see below |
 
 ```text
 CADAI/
 ├── src/
-│   ├── CadAI.Core          AI chat engine, streaming client, compaction, WPF UI, i18n
-│   ├── CadAI.ModalAgent    Out-of-process AutoCAD modal dialog watchdog
-│   ├── CadAI.Mcp.AutoCAD   In-process AutoCAD MCP tool engine (cad_* tools)
-│   ├── CadAI.Host.AutoCAD  AutoCAD plugin entry, Ribbon, commands, About window
+│   ├── CadAI.Core          AI chat core, WPF UI and i18n
+│   ├── CadAI.ModalAgent    out-of-process modal guard
+│   ├── CadAI.Mcp.AutoCAD   in-process MCP tool engine
+│   ├── CadAI.Host.AutoCAD  plugin entry, Ribbon, commands, About
 │   └── CadAI.Tests         xUnit test suite
-├── skills/
-│   └── dwgai/              AutoCAD domain skill pack loaded on demand
-├── docs/
-│   └── images/             Bilingual GUI screenshots
-├── Directory.Build.props   Shared version and AutoCAD SDK reference resolution
-├── build.ps1               Build, test, local bundle deploy, and release packaging script
-└── CADAI.sln               Visual Studio solution
+├── skills/dwgai/           AutoCAD domain skill pack
+├── docs/                   docs and UI screenshots
+├── build.ps1               build, test, deploy and package script
+└── CADAI.sln
 ```
 
-## Community & Support
+## Sponsor
 
-- GitHub Issues & Pull Requests: [https://github.com/zly258/CADAI/issues](https://github.com/zly258/CADAI/issues)
-- Author: [zly258](https://github.com/zly258)
-- Sponsor: [Afdian](https://ifdian.net/order/create?user_id=3db8e630e6dc11f1b37452540025c377)
+If this tool is useful, consider sponsoring the author to support ongoing maintenance. **Completely voluntary; no features are locked.**
 
-## Startup Notices, Updates & Sponsorship
+<p align="center">
+  <img src="./docs/images/alipay_qr.png" width="150" alt="Scan with Alipay to sponsor">
+</p>
+<p align="center"><b>Scan with Alipay to sponsor</b> | <a href="https://ifdian.net/order/create?user_id=3db8e630e6dc11f1b37452540025c377">Sponsor via Afdian</a></p>
 
-- **Downloads**: [GitHub Releases](https://github.com/zly258/CADAI/releases) (primary) | [Gitee mirror](https://gitee.com/zhangly1403/CADAI) | [Baidu Netdisk (code: dnwm)](https://pan.baidu.com/s/{1iJSH0z4QNAA484NPdoNZqA}?pwd=dnwm)
-- **Feedback**: [zhangly1403@qq.com](mailto:zhangly1403@qq.com)
-- **Sponsor**: Alipay QR code (shown in the in-app About window) | [Afdian](https://ifdian.net/order/create?user_id=3db8e630e6dc11f1b37452540025c377)
-- **Startup notice rules**: The sponsor prompt appears on first launch and at most once every 7 days. The "Don't show sponsor prompt again" checkbox only hides sponsor prompts; update notices still appear. You can re-enable prompts or click "Check now" in the About window. Offline/timeout failures are silent; only the GitHub Release API is requested, with no telemetry.
+- **Feedback**: [zhangly1403@qq.com](mailto:zhangly1403@qq.com) | [GitHub Issues](https://github.com/zly258/CADAI/issues)
+- **Startup notice rules**: The sponsor prompt appears on first launch and at most once every 7 days. The "Don't show sponsor prompt again" checkbox only hides sponsor prompts; update notices still appear. Re-enable prompts or check manually in the About window. Only the GitHub Release API is requested; no telemetry.
 
 ## License
 
