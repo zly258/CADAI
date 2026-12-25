@@ -157,25 +157,18 @@ namespace CadAI.Host.AutoCAD
         {
             try
             {
-                string baseDir = Path.GetDirectoryName(typeof(AboutWindow).Assembly.Location)
-                                 ?? AppDomain.CurrentDomain.BaseDirectory;
-                string[] candidates =
-                {
-                    Path.Combine(baseDir, "Resources", "alipay_qr.png"),
-                    Path.Combine(baseDir, "alipay_qr.png"),
-                };
-                foreach (string path in candidates)
-                {
-                    if (!File.Exists(path)) continue;
-                    var bmp = new BitmapImage();
-                    bmp.BeginInit();
-                    bmp.CacheOption = BitmapCacheOption.OnLoad;
-                    bmp.UriSource = new Uri(path, UriKind.Absolute);
-                    bmp.EndInit();
-                    bmp.Freeze();
-                    QrImage.Source = bmp;
-                    return;
-                }
+                string path = StartupNotice.ResolveQrImagePath(
+                    null,
+                    Path.GetDirectoryName(typeof(AboutWindow).Assembly.Location),
+                    AppDomain.CurrentDomain.BaseDirectory);
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.UriSource = new Uri(path, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+                QrImage.Source = bmp;
             }
             catch { }
         }

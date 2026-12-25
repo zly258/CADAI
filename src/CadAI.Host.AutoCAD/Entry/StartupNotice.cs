@@ -980,18 +980,10 @@ namespace CadAI.Host.AutoCAD
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(4), Child = qr,
             };
-            string qrPath = c.QrPath;
-            if (string.IsNullOrEmpty(qrPath) || !File.Exists(qrPath))
-            {
-                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-                string[] candidates =
-                {
-                    Path.Combine(baseDir, "Resources", "alipay_qr.png"),
-                    Path.Combine(baseDir, "alipay_qr.png"),
-                    Path.Combine(baseDir, "assets", "alipay_qr.png"),
-                };
-                foreach (string cand in candidates) { if (File.Exists(cand)) { qrPath = cand; break; } }
-            }
+            string qrPath = ResolveQrImagePath(
+                c.QrPath,
+                Path.GetDirectoryName(typeof(StartupNotice).Assembly.Location),
+                AppDomain.CurrentDomain.BaseDirectory);
             if (!string.IsNullOrEmpty(qrPath) && File.Exists(qrPath))
             {
                 try
@@ -1060,6 +1052,57 @@ namespace CadAI.Host.AutoCAD
                 e.Handled = true;
             };
             return link;
+        }
+
+        /// <summary>
+        /// 解析支付宝赞助二维码图片路径：除程序目录与宿主目录外，还兼容
+        /// AutoCAD/ZWCAD Bundle 布局（DLL 位于 Contents\2025-2027，Resources 可能位于
+        /// Contents\Resources 或 Contents\2025-2027\Resources）。
+        /// </summary>
+        public static string ResolveQrImagePath(string explicitQrPath, params string[] baseDirs)
+        {
+            if (!string.IsNullOrWhiteSpace(explicitQrPath) && File.Exists(explicitQrPath))
+                return explicitQrPath;
+            if (baseDirs == null || baseDirs.Length == 0) return "";
+
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string rawDir in baseDirs)
+            {
+                if (string.IsNullOrWhiteSpace(rawDir)) continue;
+                var dirs = new List<string>();
+                try
+                {
+                    string full = Path.GetFullPath(rawDir.Trim());
+                    dirs.Add(full);
+                    DirectoryInfo parent = Directory.GetParent(full);
+                    for (int i = 0; i < 3 && parent != null; i++)
+                    {
+                        dirs.Add(parent.FullName);
+                        parent = parent.Parent;
+                    }
+                }
+                catch
+                {
+                    dirs.Add(rawDir.Trim());
+                }
+                foreach (string dir in dirs)
+                {
+                    if (!visited.Add(dir)) continue;
+                    string[] candidates =
+                    {
+                        Path.Combine(dir, "Resources", "alipay_qr.png"),
+                        Path.Combine(dir, "alipay_qr.png"),
+                        Path.Combine(dir, "assets", "alipay_qr.png"),
+                        Path.Combine(dir, "SteelStructureSuite", "Resources", "alipay_qr.png"),
+                        Path.Combine(dir, "P3dPyPad", "Resources", "alipay_qr.png"),
+                    };
+                    foreach (string cand in candidates)
+                    {
+                        if (File.Exists(cand)) return cand;
+                    }
+                }
+            }
+            return "";
         }
 
         public static void OpenUrl(string url)
