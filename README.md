@@ -70,7 +70,7 @@ pwsh -ExecutionPolicy Bypass -File .\build.ps1 -Publish   # 额外打包发布�
 pwsh -ExecutionPolicy Bypass -File .\build.ps1 -NoDeploy  # 仅构建与测试
 ```
 
-**下载渠道**：[GitHub Releases](https://github.com/zly258/CADAI/releases/latest)（主）｜ [百度网盘（提取码 `dnwm`）](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) ｜ [Gitee 镜像](https://gitee.com/zhangly1403/CADAI)
+**下载渠道**：[GitHub Releases](https://github.com/zly258/CADAI/releases/latest)（主）｜ [百度网盘（提取码 `dnwm`）](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) ｜ [Gitee 镜像](https://gitee.com/zhangly258/CADAI)
 
 **环境要求**：Windows 10/11 x64；Autodesk AutoCAD 2019-2026。
 

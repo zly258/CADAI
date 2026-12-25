@@ -36,7 +36,7 @@ namespace CadAI.Host.AutoCAD
                     Subtitle = "AutoCAD 智能对话助手与 MCP 工具套件",
                     Description = "面向 Autodesk AutoCAD（2019–2026）的开源 CAD 智能对话、弹窗看门狗与 MCP 工具套件。",
                     CurrentVersion = VersionInfo.Version,
-                    GiteeUrl = "https://gitee.com/zhangly1403/CADAI",
+                    GiteeUrl = "https://gitee.com/zhangly258/CADAI",
                     LicenseName = "GPL-3.0 License",
                 };
                 StartupNotice.InvokeOnUi = delegate(Action action)

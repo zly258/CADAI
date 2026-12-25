@@ -70,7 +70,7 @@ pwsh -ExecutionPolicy Bypass -File .\build.ps1 -Publish   # also package release
 pwsh -ExecutionPolicy Bypass -File .\build.ps1 -NoDeploy  # build & test only
 ```
 
-**Downloads**: [GitHub Releases](https://github.com/zly258/CADAI/releases/latest) (primary) | [Baidu Netdisk (code `dnwm`)](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) | [Gitee mirror](https://gitee.com/zhangly1403/CADAI)
+**Downloads**: [GitHub Releases](https://github.com/zly258/CADAI/releases/latest) (primary) | [Baidu Netdisk (code `dnwm`)](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) | [Gitee mirror](https://gitee.com/zhangly258/CADAI)
 
 **Requirements**: Windows 10/11 x64; Autodesk AutoCAD 2019-2026.
 
