@@ -684,45 +684,75 @@ namespace CadAI.Host.AutoCAD
   </Style>
 </ResourceDictionary>";
 
-        /// <summary>让窗口在首次显示时居中到宿主（AutoCAD/ZWCAD）所在显示器的工作区。</summary>
+        /// <summary>
+        /// 让窗口在显示完成后居中到宿主（AutoCAD/ZWCAD）所在显示器的工作区。
+        /// 使用 Win32 GetWindowRect/SetWindowPos 按物理像素定位，兼容高 DPI 与多显示器，
+        /// 并在 Loaded / ContentRendered 后各校准一次，确保 SizeToContent 最终尺寸生效。
+        /// </summary>
         public static void CenterWindowOnScreen(Window win)
         {
             if (win == null) return;
             win.WindowStartupLocation = WindowStartupLocation.Manual;
-            RoutedEventHandler onLoaded = null;
-            onLoaded = delegate(object s, RoutedEventArgs e)
+            RoutedEventHandler recenter = delegate(object s, RoutedEventArgs e)
             {
-                try { PositionWindowOnScreen(win); } catch { }
+                try { CenterWindowNow(win); } catch { }
             };
-            win.Loaded += onLoaded;
+            win.SourceInitialized += delegate(object s, EventArgs e)
+            {
+                try
+                {
+                    win.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        try { CenterWindowNow(win); } catch { }
+                    }), System.Windows.Threading.DispatcherPriority.Loaded);
+                }
+                catch { }
+            };
+            win.Loaded += recenter;
+            win.ContentRendered += delegate(object s, EventArgs e)
+            {
+                try { CenterWindowNow(win); } catch { }
+            };
         }
 
-        private static void PositionWindowOnScreen(Window win)
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect lpRect);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+        private const uint SwpNoZOrder = 0x0004;
+        private const uint SwpNoActivate = 0x0010;
+
+        private static void CenterWindowNow(Window win)
         {
-            IntPtr host = IntPtr.Zero;
-            try { host = Process.GetCurrentProcess().MainWindowHandle; } catch { }
+            if (win == null || !win.IsLoaded && win.ActualWidth <= 0 && win.ActualHeight <= 0) return;
+            IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            IntPtr host = new System.Windows.Interop.WindowInteropHelper(win).Owner;
+            if (host == IntPtr.Zero)
+            {
+                try { host = Process.GetCurrentProcess().MainWindowHandle; } catch { }
+            }
             System.Windows.Forms.Screen scr = host != IntPtr.Zero
                 ? System.Windows.Forms.Screen.FromHandle(host)
                 : System.Windows.Forms.Screen.PrimaryScreen;
             if (scr == null) return;
             System.Drawing.Rectangle work = scr.WorkingArea;
 
-            Matrix fromDevice = Matrix.Identity;
-            PresentationSource source = PresentationSource.FromVisual(win);
-            if (source != null && source.CompositionTarget != null)
-                fromDevice = source.CompositionTarget.TransformFromDevice;
-            Point tl = fromDevice.Transform(new Point(work.Left, work.Top));
-            Point br = fromDevice.Transform(new Point(work.Right, work.Bottom));
-            double areaW = br.X - tl.X;
-            double areaH = br.Y - tl.Y;
-            if (areaW <= 0 || areaH <= 0) return;
-
-            double w = win.ActualWidth > 0 && !double.IsNaN(win.ActualWidth) ? win.ActualWidth : win.Width;
-            double h = win.ActualHeight > 0 && !double.IsNaN(win.ActualHeight) ? win.ActualHeight : win.Height;
-            if (w > areaW) { win.MaxWidth = areaW; win.Width = areaW; w = areaW; }
-            if (h > areaH) { win.MaxHeight = areaH; win.Height = areaH; h = areaH; }
-            win.Left = tl.X + Math.Max(0, (areaW - w) / 2);
-            win.Top = tl.Y + Math.Max(0, (areaH - h) / 2);
+            NativeRect rect;
+            if (!GetWindowRect(hwnd, out rect)) return;
+            int w = Math.Max(100, rect.Right - rect.Left);
+            int h = Math.Max(100, rect.Bottom - rect.Top);
+            if (w > work.Width) w = work.Width;
+            if (h > work.Height) h = work.Height;
+            int x = work.Left + Math.Max(0, (work.Width - w) / 2);
+            int y = work.Top + Math.Max(0, (work.Height - h) / 2);
+            SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, SwpNoZOrder | SwpNoActivate);
         }
 
         private static void EnsureStyles(Window win)
