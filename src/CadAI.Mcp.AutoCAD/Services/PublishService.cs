@@ -95,6 +95,20 @@ namespace CadAI.Mcp.AutoCAD.Services
                         CadSchema.Str("name", "Xref block name (from cad_xref_list).", true),
                         CadSchema.Str("new_path", "Optional new absolute DWG path (repoints and reloads)."),
                         CadSchema.Str("action", "Optional action: reload / unload / reload_all. Default reload."))));
+
+            registry.Register("cad_batch_plot_frames", HandleBatchPlotFrames,
+                CadSchema.Function("cad_batch_plot_frames",
+                    "Batch-plot MULTIPLE title-block frames in Model space to PDF, ONE FILE PER FRAME. "
+                    + "Auto-detects frame blocks / closed rectangular frames and reads the sheet number from block attributes "
+                    + "or nearby text. Paper size adapts to each frame's real size (portrait A3 stays portrait, extended sizes preserved). "
+                    + "Run with dry_run=true first to review the detected frame list before plotting.",
+                    CadSchema.Obj(
+                        CadSchema.Arr("frame_handles", "Explicit hex handles of frame boundary entities (blocks or closed polylines). Optional; default = auto-detect.", "string", false),
+                        CadSchema.Bool("auto_detect", "Auto-detect frames when frame_handles is empty. Default true."),
+                        CadSchema.Str("output_dir", "Optional output directory. Default: workspace Exports\\Frames."),
+                        CadSchema.Str("device", "Optional plot device PC3. Default 'DWG To PDF.pc3'."),
+                        CadSchema.Arr("name_attribute_tags", "Block attribute tags tried (in order) for the sheet number. Default: 图号, DWG_NO, DRAWING_NO, SHEET_NO.", "string", false),
+                        CadSchema.Bool("dry_run", "true = only detect frames and report the list; no PDF is produced. Default false."))));
         }
 
         // ==================================================================== 页面设置
@@ -858,6 +872,587 @@ namespace CadAI.Mcp.AutoCAD.Services
 
             data["path"] = btr.PathName;
             return new McpExecutionResult { ToolName = "cad_xref_update", Json = CadJson.Serialize(data), MutatesDrawing = true };
+        }
+
+        // ==================================================================== 批量图框打印
+
+        /// <summary>一个探测到的图框：窗口范围、边界实体句柄与图号候选。</summary>
+        private sealed class FrameRegion
+        {
+            public double MinX, MinY, MaxX, MaxY;
+            public string Handle = string.Empty;
+            /// <summary>图号候选：来自块属性或框内文字，可能为空。</summary>
+            public string SheetNoCandidate = string.Empty;
+        }
+
+        /// <summary>
+        /// Model 空间多图框批量出 PDF：每框一个文件，纸张按图框实际尺寸自适应。
+        /// 逐框独立 try/catch 上报——单框失败不中断、不虚报成功。
+        /// </summary>
+        private static McpExecutionResult HandleBatchPlotFrames(string argsJson, Document doc, Transaction tr)
+        {
+            var args = CadJson.Deserialize(argsJson);
+            bool dryRun = CadJson.GetBool(args, "dry_run", false);
+            bool autoDetect = CadJson.GetBool(args, "auto_detect", true);
+            string device = CadJson.GetString(args, "device", "DWG To PDF.pc3");
+            string outputDir = CadJson.GetString(args, "output_dir");
+            var explicitHandles = GetStringList(args, "frame_handles");
+            var nameTags = GetStringList(args, "name_attribute_tags");
+            if (nameTags.Count == 0)
+                nameTags.AddRange(new[] { "图号", "DWG_NO", "DRAWING_NO", "SHEET_NO", "图号dwgno" });
+
+            try
+            {
+                // 1) 图框列表：显式 handle 优先，否则自动探测。
+                List<FrameRegion> frames;
+                if (explicitHandles.Count > 0)
+                {
+                    frames = new List<FrameRegion>();
+                    foreach (string hex in explicitHandles)
+                    {
+                        if (!long.TryParse(hex, NumberStyles.HexNumber, null, out long hVal))
+                            return Fail("cad_batch_plot_frames", "无效的图框句柄: " + hex);
+                        if (!doc.Database.TryGetObjectId(new Handle(hVal), out ObjectId id) || id.IsNull)
+                            return Fail("cad_batch_plot_frames", "未找到图框实体: " + hex);
+                        var ent = (Entity)tr.GetObject(id, OpenMode.ForRead);
+                        Extents3d ext = ent.GeometricExtents;
+                        var frame = new FrameRegion
+                        {
+                            MinX = ext.MinPoint.X, MinY = ext.MinPoint.Y,
+                            MaxX = ext.MaxPoint.X, MaxY = ext.MaxPoint.Y,
+                            Handle = hex
+                        };
+                        if (ent is BlockReference br) frame.SheetNoCandidate = ReadSheetNumberFromAttributes(br, tr, nameTags);
+                        frames.Add(frame);
+                    }
+                }
+                else if (autoDetect)
+                {
+                    frames = DetectFrameRegions(doc, tr, nameTags);
+                }
+                else
+                {
+                    return Fail("cad_batch_plot_frames",
+                        "auto_detect=false 且未提供 frame_handles。请显式传图框边界实体句柄，或开启 auto_detect。");
+                }
+
+                if (frames.Count == 0)
+                    return Fail("cad_batch_plot_frames",
+                        "未探测到图框。请确认 Model 空间存在图框块（含\"图框/titleblock\"名称或图号属性）或闭合矩形图框轮廓；"
+                        + "也可以用 frame_handles 显式指定边界实体句柄。");
+
+                // 2) 阅读顺序排序：先上排后下排（Y 降序），同排从左到右（X 升序）。
+                frames.Sort((a, b) =>
+                {
+                    int byY = b.MaxY.CompareTo(a.MaxY);
+                    if (Math.Abs(a.MaxY - b.MaxY) > (a.MaxY - a.MinY + b.MaxY - b.MinY) * 0.25) return byY;
+                    return a.MinX.CompareTo(b.MinX);
+                });
+
+                // 3) dry_run：只报告清单，不打印。
+                if (dryRun)
+                {
+                    var preview = new List<object>();
+                    int i = 0;
+                    foreach (var frame in frames)
+                    {
+                        i++;
+                        preview.Add(new Dictionary<string, object>
+                        {
+                            ["index"] = i,
+                            ["sheet_no"] = string.IsNullOrWhiteSpace(frame.SheetNoCandidate) ? "(未识别)" : frame.SheetNoCandidate,
+                            ["handle"] = frame.Handle,
+                            ["min_x"] = Math.Round(frame.MinX, 2),
+                            ["min_y"] = Math.Round(frame.MinY, 2),
+                            ["max_x"] = Math.Round(frame.MaxX, 2),
+                            ["max_y"] = Math.Round(frame.MaxY, 2),
+                            ["width_mm"] = Math.Round(frame.MaxX - frame.MinX, 1),
+                            ["height_mm"] = Math.Round(frame.MaxY - frame.MinY, 1)
+                        });
+                    }
+                    var previewData = new Dictionary<string, object>
+                    {
+                        ["ok"] = true,
+                        ["dry_run"] = true,
+                        ["frameCount"] = frames.Count,
+                        ["frames"] = preview,
+                        ["note"] = "这是 dry_run 预览，未打印。确认清单无误后以 dry_run=false 或省略该参数正式出图。"
+                    };
+                    return new McpExecutionResult { ToolName = "cad_batch_plot_frames", Json = CadJson.Serialize(previewData), MutatesDrawing = false };
+                }
+
+                // 4) 输出目录：默认会话 Exports\Frames；显式路径走白名单校验（与 Office 服务同策略）。
+                string resolvedDir;
+                if (string.IsNullOrWhiteSpace(outputDir))
+                    resolvedDir = Path.Combine(CadEngineHost.ExportsDirectory, "Frames");
+                else
+                {
+                    string candidate = Path.IsPathRooted(outputDir)
+                        ? outputDir
+                        : Path.Combine(CadEngineHost.ExportsDirectory, outputDir);
+                    try
+                    {
+                        string full = Path.GetFullPath(candidate);
+                        string exportRoot = Path.GetFullPath(CadEngineHost.ExportsDirectory)
+                            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                            + Path.DirectorySeparatorChar;
+                        if (!full.StartsWith(exportRoot, StringComparison.OrdinalIgnoreCase)
+                            && !full.StartsWith(Path.GetFullPath(CadEngineHost.RootDirectory)
+                                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                                + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                            return Fail("cad_batch_plot_frames", "output_dir 必须位于工作区目录内: " + outputDir);
+                        resolvedDir = full;
+                    }
+                    catch (Exception ex) { return Fail("cad_batch_plot_frames", "output_dir 无效: " + ex.Message); }
+                }
+                Directory.CreateDirectory(resolvedDir);
+
+                // 5) 设备预检：与 cad_export_pdf 相同的设备存在性检查。
+                var validator = PlotSettingsValidator.Current;
+                if (!CommandService.Contains(validator.GetPlotDeviceList(), device))
+                    return Fail("cad_batch_plot_frames", "本机未安装打印设备: " + device);
+
+                // 6) 逐框出图。每框独立 try/catch：单框失败记 error，不中断批次。
+                var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var results = new List<object>();
+                int index = 0, succeeded = 0, failed = 0;
+                foreach (var frame in frames)
+                {
+                    index++;
+                    var item = new Dictionary<string, object>
+                    {
+                        ["index"] = index,
+                        ["sheet_no"] = string.IsNullOrWhiteSpace(frame.SheetNoCandidate) ? "frame_" + index.ToString("D3") : frame.SheetNoCandidate,
+                        ["handle"] = frame.Handle
+                    };
+                    try
+                    {
+                        string sheetNo = SanitizeFileName(item["sheet_no"].ToString());
+                        sheetNo = UniqueFileName(sheetNo, usedNames, index);
+                        string pdfPath = Path.Combine(resolvedDir, sheetNo + ".pdf");
+
+                        PlotFrameToPdf(doc, tr, frame, device, pdfPath, validator);
+
+                        var info = new FileInfo(pdfPath);
+                        if (!info.Exists || info.Length == 0)
+                        {
+                            item["ok"] = false;
+                            item["error"] = "出图流程结束但 PDF 未生成";
+                        }
+                        else
+                        {
+                            item["ok"] = true;
+                            item["pdf"] = pdfPath;
+                            item["bytes"] = info.Length;
+                            succeeded++;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        item["ok"] = false;
+                        item["error"] = ex.Message;
+                    }
+                    if (!Convert.ToBoolean(item["ok"])) failed++;
+                    results.Add(item);
+                }
+
+                var data = new Dictionary<string, object>
+                {
+                    ["ok"] = failed == 0,
+                    ["frameCount"] = frames.Count,
+                    ["succeeded"] = succeeded,
+                    ["failed"] = failed,
+                    ["outputDir"] = resolvedDir,
+                    ["results"] = results
+                };
+                return new McpExecutionResult { ToolName = "cad_batch_plot_frames", Json = CadJson.Serialize(data), MutatesDrawing = false };
+            }
+            catch (Exception ex)
+            {
+                return Fail("cad_batch_plot_frames", "批量打印失败: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 图框探测（两级策略）：
+        /// 级 1：图框块 —— 块名含"图框/titleblock/frame"或含图号类属性、外接矩形比例合理。
+        /// 级 2：闭合矩形轮廓 —— Closed 多段线/四条正交线组合，取互相包含的最外层。
+        /// </summary>
+        private static List<FrameRegion> DetectFrameRegions(Document doc, Transaction tr, List<string> nameTags)
+        {
+            var db = doc.Database;
+            var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+            var ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+
+            // 全图面积（探测阈值用；全图异常小时退化按单框阈值处理）。
+            Extents3d modelExtents;
+            try { modelExtents = doc.Database.Extmin != Point3d.Origin || doc.Database.Extmax != Point3d.Origin
+                ? new Extents3d(doc.Database.Extmin, doc.Database.Extmax) : ComputeModelExtents(ms, tr); }
+            catch { modelExtents = ComputeModelExtents(ms, tr); }
+            double modelArea = Math.Max(1.0, (modelExtents.MaxPoint.X - modelExtents.MinPoint.X) * (modelExtents.MaxPoint.Y - modelExtents.MinPoint.Y));
+
+            var candidates = new List<FrameRegion>();
+
+            // ---- 级 1：图框块 ----
+            foreach (ObjectId id in ms)
+            {
+                if (!(tr.GetObject(id, OpenMode.ForRead) is BlockReference br)) continue;
+                Extents3d ext;
+                try { ext = br.GeometricExtents; } catch { continue; }
+                double w = ext.MaxPoint.X - ext.MinPoint.X, h = ext.MaxPoint.Y - ext.MinPoint.Y;
+                if (w < 200 || h < 150 || w > 5000 || h > 5000) continue;
+                if (w / h > 5.0 || h / w > 5.0) continue;
+                if (w * h < modelArea / 100.0) continue;
+
+                bool nameLikeFrame = ContainsFrameMarker(br.Name);
+                string sheetNo = ReadSheetNumberFromAttributes(br, tr, nameTags);
+                if (nameLikeFrame || !string.IsNullOrEmpty(sheetNo))
+                {
+                    candidates.Add(new FrameRegion
+                    {
+                        MinX = ext.MinPoint.X, MinY = ext.MinPoint.Y,
+                        MaxX = ext.MaxPoint.X, MaxY = ext.MaxPoint.Y,
+                        Handle = br.Handle.ToString(), SheetNoCandidate = sheetNo
+                    });
+                }
+            }
+
+            // ---- 级 2：闭合矩形轮廓（无块命中时兜底）----
+            if (candidates.Count == 0)
+            {
+                foreach (ObjectId id in ms)
+                {
+                    var poly = tr.GetObject(id, OpenMode.ForRead) as Polyline;
+                    if (poly == null || !poly.Closed) continue;
+
+                    bool onlyLines = true;
+                    for (int i = 0; i < poly.NumberOfVertices; i++)
+                    {
+                        if (poly.GetSegmentType(i) != SegmentType.Line) { onlyLines = false; break; }
+                    }
+                    if (!onlyLines) continue;
+
+                    Extents3d ext;
+                    try { ext = poly.GeometricExtents; } catch { continue; }
+                    double w = ext.MaxPoint.X - ext.MinPoint.X, h = ext.MaxPoint.Y - ext.MinPoint.Y;
+                    if (w < 200 || h < 150 || w > 5000 || h > 5000) continue;
+                    if (w * h < modelArea / 200.0) continue;
+
+                    // 近似矩形：顶点数 4（或 5 = 闭合重复），且各边接近正交。
+                    if (poly.NumberOfVertices > 5) continue;
+                    bool orthogonal = true;
+                    for (int i = 0; i < poly.NumberOfVertices - (poly.Closed ? 0 : 1); i++)
+                    {
+                        var seg = poly.GetLineSegmentAt(i);
+                        double dx = Math.Abs(seg.EndPoint.X - seg.StartPoint.X);
+                        double dy = Math.Abs(seg.EndPoint.Y - seg.StartPoint.Y);
+                        if (Math.Min(dx, dy) > Math.Max(w, h) * 0.05) { orthogonal = false; break; }
+                    }
+                    if (!orthogonal) continue;
+
+                    candidates.Add(new FrameRegion
+                    {
+                        MinX = ext.MinPoint.X, MinY = ext.MinPoint.Y,
+                        MaxX = ext.MaxPoint.X, MaxY = ext.MaxPoint.Y,
+                        Handle = poly.Handle.ToString(),
+                        SheetNoCandidate = FindSheetNumberInRegion(ms, tr, ext)
+                    });
+                }
+
+                // 去重：图框常是外框+内框双线，只保留互相包含关系中的最外层。
+                candidates = KeepOutermost(candidates);
+            }
+
+            return candidates;
+        }
+
+        private static Extents3d ComputeModelExtents(BlockTableRecord ms, Transaction tr)
+        {
+            var ext = new Extents3d();
+            bool any = false;
+            foreach (ObjectId id in ms)
+            {
+                if (!(tr.GetObject(id, OpenMode.ForRead) is Entity ent)) continue;
+                try
+                {
+                    var e = ent.GeometricExtents;
+                    if (!any) { ext = e; any = true; }
+                    else ext.AddExtents(e);
+                }
+                catch { }
+            }
+            if (!any) throw new InvalidOperationException("Model 空间没有可计算范围的图元。");
+            return ext;
+        }
+
+        private static bool ContainsFrameMarker(string blockName)
+        {
+            if (string.IsNullOrWhiteSpace(blockName)) return false;
+            string lower = blockName.ToLowerInvariant().Replace(" ", string.Empty).Replace("_", string.Empty).Replace("-", string.Empty);
+            foreach (string marker in new[] { "图框", "标题栏", "titleblock", "title", "frame", "border" })
+                if (lower.Contains(marker)) return true;
+            return false;
+        }
+
+        /// <summary>从块属性里按候选 Tag 读图号；Tag 匹配忽略大小写与全半角差异。</summary>
+        private static string ReadSheetNumberFromAttributes(BlockReference br, Transaction tr, List<string> nameTags)
+        {
+            foreach (ObjectId attId in br.AttributeCollection)
+            {
+                var att = tr.GetObject(attId, OpenMode.ForRead) as AttributeReference;
+                if (att == null) continue;
+                string tag = NormalizeTag(att.Tag);
+                foreach (string wanted in nameTags)
+                {
+                    if (tag == NormalizeTag(wanted))
+                    {
+                        string value = (att.TextString ?? string.Empty).Trim();
+                        if (!string.IsNullOrWhiteSpace(value)) return value;
+                    }
+                }
+            }
+            return string.Empty;
+        }
+
+        /// <summary>Tag 归一化：去空白、转大写、全角转半角。</summary>
+        private static string NormalizeTag(string tag)
+        {
+            if (string.IsNullOrWhiteSpace(tag)) return string.Empty;
+            var builder = new System.Text.StringBuilder();
+            foreach (char c in tag.Trim().ToUpperInvariant())
+            {
+                if (c == '　') continue; // 全角空格
+                builder.Append(c >= 0xFF01 && c <= 0xFF5E ? (char)(c - 0xFEE0) : c);
+            }
+            return builder.ToString();
+        }
+
+        /// <summary>在图框区域右下角 1/4 象限找图号候选文字（短、含数字或"图"）。</summary>
+        private static string FindSheetNumberInRegion(BlockTableRecord ms, Transaction tr, Extents3d frame)
+        {
+            double midX = (frame.MinPoint.X + frame.MaxPoint.X) / 2;
+            double midY = (frame.MinPoint.Y + frame.MaxPoint.Y) / 2;
+            string best = string.Empty;
+
+            foreach (ObjectId id in ms)
+            {
+                string text = null;
+                Point3d pos = Point3d.Origin;
+                if (tr.GetObject(id, OpenMode.ForRead) is DBText dt) { text = dt.TextString; pos = dt.Position; }
+                else if (tr.GetObject(id, OpenMode.ForRead) is MText mtxt) { text = mtxt.Text; pos = mtxt.Location; }
+                if (string.IsNullOrWhiteSpace(text) || text.Length > 32) continue;
+
+                bool inCorner = pos.X >= midX && pos.Y <= midY
+                    && pos.X <= frame.MaxPoint.X && pos.Y >= frame.MinPoint.Y;
+                if (!inCorner) continue;
+
+                bool looksLikeSheetNo = false;
+                foreach (char c in text) if (char.IsDigit(c)) { looksLikeSheetNo = true; break; }
+                if (!looksLikeSheetNo && text.Contains("图")) looksLikeSheetNo = true;
+                if (!looksLikeSheetNo) continue;
+
+                if (best.Length == 0 || text.Length < best.Length) best = text.Trim();
+            }
+            return best;
+        }
+
+        /// <summary>互相包含的去重：保留没有被任何更大候选包含的最外层框。</summary>
+        private static List<FrameRegion> KeepOutermost(List<FrameRegion> frames)
+        {
+            var kept = new List<FrameRegion>();
+            foreach (var frame in frames)
+            {
+                bool contained = false;
+                foreach (var other in frames)
+                {
+                    if (ReferenceEquals(frame, other)) continue;
+                    double aArea = (frame.MaxX - frame.MinX) * (frame.MaxY - frame.MinY);
+                    double bArea = (other.MaxX - other.MinX) * (other.MaxY - other.MinY);
+                    if (bArea <= aArea) continue;
+                    bool inside = frame.MinX >= other.MinX && frame.MinY >= other.MinY
+                        && frame.MaxX <= other.MaxX && frame.MaxY <= other.MaxY;
+                    if (inside) { contained = true; break; }
+                }
+                if (!contained) kept.Add(frame);
+            }
+            return kept;
+        }
+
+        /// <summary>
+        /// 单框出图：PlotType.Window + 窗口=图框精确边界 + 纸张按图框尺寸自适应 + ScaleToFit。
+        /// 双顺序容错写法与 ViewService.PlotToPng 一致（不同核心对先切类型还是先设窗口表现不一）。
+        /// </summary>
+        private static void PlotFrameToPdf(Document doc, Transaction tr, FrameRegion frame,
+                                           string device, string pdfPath, PlotSettingsValidator validator)
+        {
+            var db = doc.Database;
+            var space = CadSpaces.Find(db, tr, "Model");
+            if (space == null) throw new InvalidOperationException("Model 空间不存在。");
+            var layout = (Layout)tr.GetObject(space.LayoutId, OpenMode.ForRead);
+
+            double frameW = frame.MaxX - frame.MinX;
+            double frameH = frame.MaxY - frame.MinY;
+            if (frameW <= 0 || frameH <= 0) throw new InvalidOperationException("图框范围退化，无法出图。");
+
+            using (ForegroundPlotScope.Enter())
+            using (var settings = new PlotSettings(false)) // Model 空间出图
+            using (var plotInfo = new PlotInfo())
+            using (var pageInfo = new PlotPageInfo())
+            using (var infoValidator = new PlotInfoValidator())
+            using (PlotEngine engine = PlotFactory.CreatePublishEngine())
+            {
+                settings.CopyFrom(layout);
+
+                validator.SetPlotConfigurationName(settings, device, null);
+                validator.RefreshLists(settings);
+
+                // 纸张自适应：按图框尺寸挑最接近的 ISO 纸张（横竖按图框宽高关系决定）。
+                // 挑纸张是尽力而为：失败就保持设备默认纸张，ScaleToFit 保证内容仍铺满页面。
+                try
+                {
+                    string media = PickMediaForFrame(validator, settings, frameW, frameH);
+                    if (!string.IsNullOrEmpty(media))
+                        validator.SetCanonicalMediaName(settings, media);
+                }
+                catch { }
+
+                try
+                {
+                    string styleSheet = layout.CurrentStyleSheet;
+                    if (!string.IsNullOrWhiteSpace(styleSheet))
+                        validator.SetCurrentStyleSheet(settings, styleSheet);
+                }
+                catch { }
+
+                // 范围：窗口 = 图框精确边界（双顺序容错）。
+                var windowArea = new Extents2d(frame.MinX, frame.MinY, frame.MaxX, frame.MaxY);
+                bool windowApplied = false;
+                try
+                {
+                    validator.SetPlotType(settings, PlotType.Window);
+                    validator.SetPlotWindowArea(settings, windowArea);
+                    windowApplied = true;
+                }
+                catch
+                {
+                    try
+                    {
+                        validator.SetPlotWindowArea(settings, windowArea);
+                        validator.SetPlotType(settings, PlotType.Window);
+                        windowApplied = true;
+                    }
+                    catch { }
+                }
+                if (!windowApplied)
+                    throw new InvalidOperationException("打印窗口设置失败（该设备不支持 Window 范围出图）。");
+
+                // 竖版图框在横版纸张上旋转 90°，保证内容方向正确。
+                try
+                {
+                    validator.SetPlotRotation(settings,
+                        frameH > frameW ? PlotRotation.Degrees090 : PlotRotation.Degrees000);
+                }
+                catch { }
+
+                try { validator.SetPlotCentered(settings, true); } catch { }
+                validator.SetUseStandardScale(settings, true);
+                validator.SetStdScaleType(settings, StdScaleType.ScaleToFit);
+
+                plotInfo.Layout = layout.ObjectId;
+                plotInfo.OverrideSettings = settings;
+                infoValidator.MediaMatchingPolicy = MatchingPolicy.MatchEnabled;
+                infoValidator.Validate(plotInfo);
+
+                string documentName = Path.GetFileName(db.Filename);
+                if (string.IsNullOrWhiteSpace(documentName)) documentName = "drawing";
+
+                engine.BeginPlot(null, null);
+                engine.BeginDocument(plotInfo, documentName, null, 1, true, pdfPath);
+                engine.BeginPage(pageInfo, plotInfo, true, null);
+                engine.BeginGenerateGraphics(null);
+                engine.EndGenerateGraphics(null);
+                engine.EndPage(null);
+                engine.EndDocument(null);
+                engine.EndPlot(null);
+            }
+        }
+
+        /// <summary>
+        /// 按图框毫米尺寸挑纸张：从设备纸张列表里找"名称含 A0/A1/A2/A3 且标注毫米尺寸"
+        /// 与图框宽高最接近的一张。找不到解析得出来的就退回 SetClosestMediaName 吸附。
+        /// </summary>
+        private static string PickMediaForFrame(PlotSettingsValidator validator, PlotSettings settings,
+                                                double frameW, double frameH)
+        {
+            StringCollection mediaList = validator.GetCanonicalMediaNameList(settings);
+            if (mediaList == null || mediaList.Count == 0) return null;
+
+            // 图框毫米尺寸 → 标准 ISO 系列名义尺寸（mm，含常用加长）。
+            // 以"短边/长边"比较，横竖无关。
+            double shortSide = Math.Min(frameW, frameH);
+            double longSide = Math.Max(frameW, frameH);
+
+            string bestName = null;
+            double bestScore = double.MaxValue;
+            foreach (string media in mediaList)
+            {
+                if (string.IsNullOrWhiteSpace(media)) continue;
+                // 解析名称里的毫米尺寸，如 "ISO_full_bleed_A3_(420.00_x_297.00_MM)"。
+                var match = System.Text.RegularExpressions.Regex.Match(
+                    media, @"\((\d+(?:\.\d+)?)_x_(\d+(?:\.\d+)?)_MM\)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (!match.Success) continue;
+                if (!double.TryParse(match.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out double w)) continue;
+                if (!double.TryParse(match.Groups[2].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out double h)) continue;
+                if (w <= 0 || h <= 0) continue;
+
+                double mShort = Math.Min(w, h), mLong = Math.Max(w, h);
+                // 分数 = 尺寸差百分比，两维同时接近才得分低。
+                double score = Math.Abs(mLong - longSide) / longSide + Math.Abs(mShort - shortSide) / shortSide;
+                if (score < bestScore) { bestScore = score; bestName = media; }
+            }
+
+            // 都不接近（>15% 偏差）：让验证器吸到最接近的纸张（含自定义尺寸能力时）。
+            if (bestName == null || bestScore > 0.15)
+            {
+                try
+                {
+                    bool landscape = frameW >= frameH;
+                    double paperW = landscape ? longSide : shortSide;
+                    double paperH = landscape ? shortSide : longSide;
+                    validator.SetClosestMediaName(settings, paperW, paperH, PlotPaperUnit.Millimeters, true);
+                    return null; // ClosestMedia 已直接写入 settings，不再显式 SetCanonicalMediaName
+                }
+                catch { }
+            }
+            return bestName;
+        }
+
+        /// <summary>文件名清洗：路径非法字符替换为下划线，空结果回退 frame。</summary>
+        private static string SanitizeFileName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "frame";
+            var builder = new System.Text.StringBuilder();
+            foreach (char c in name.Trim())
+            {
+                bool invalid = c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|';
+                builder.Append(invalid ? '_' : c);
+            }
+            string result = builder.ToString().Trim();
+            return result.Length == 0 ? "frame" : result;
+        }
+
+        /// <summary>重名自动加后缀 _2/_3…，保证同批次内文件名唯一。</summary>
+        private static string UniqueFileName(string baseName, HashSet<string> usedNames, int index)
+        {
+            string candidate = baseName;
+            int suffix = 2;
+            while (!usedNames.Add(candidate))
+            {
+                candidate = baseName + "_" + suffix;
+                suffix++;
+                if (suffix > 999) { candidate = baseName + "_" + index; break; }
+            }
+            return candidate;
         }
 
         // ==================================================================== 公共

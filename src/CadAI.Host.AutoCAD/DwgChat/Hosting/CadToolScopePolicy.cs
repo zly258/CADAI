@@ -61,9 +61,9 @@ namespace CadAI.Host.AutoCAD.Hosting
         {
             Pair("skill", "cad_skill_*"),
             Pair("document", "cad_doc_*"),
-            Pair("layout", "cad_layout_*"),
+            Pair("layout", "cad_layout_*", "cad_batch_plot_frames"),
             Pair("statistics", "cad_drawing_statistics", "cad_drawing_health_check"),
-            Pair("layer", "cad_layer_list", "cad_layer_create", "cad_layer_set_state"),
+            Pair("layer", "cad_layer_list", "cad_layer_create", "cad_layer_set_state", "cad_layer_isolate"),
             Pair("style", "cad_text_style_*", "cad_text_font_*"),
             Pair("selection", "cad_selection_*"),
             Pair("entity", "cad_entity_*", "cad_query_entities", "cad_get_entity_info", "cad_count_entities_by_type"),
@@ -74,14 +74,14 @@ namespace CadAI.Host.AutoCAD.Hosting
                 "cad_text_merge_to_mtext", "cad_text_align", "cad_text_distribute"),
             Pair("block", "cad_block_*"),
             Pair("view", "cad_view_*"),
-            Pair("delivery", "cad_execute_command", "cad_audit_purge", "cad_export_pdf"),
+            Pair("delivery", "cad_execute_command", "cad_audit_purge", "cad_export_pdf", "cad_batch_plot_frames"),
             Pair("batch", "cad_batch_*", "cad_compare_drawings"),
             Pair("table", "cad_table_*", "cad_virtual_table_detect"),
             Pair("xref", "cad_xref_*"),
             Pair("analysis",
                 "cad_measure_*", "cad_layer_isolate", "cad_export_dxf",
                 "cad_block_insert", "cad_export_drawing_json"),
-            Pair("office", "cad_excel_*", "cad_pdf_*")
+            Pair("office", "cad_excel_*", "cad_pdf_*", "cad_export_pdf")
         };
 
         /// <summary>
@@ -92,9 +92,9 @@ namespace CadAI.Host.AutoCAD.Hosting
         {
             Pair("skill", "技能", "有什么工具", "工具清单", "skill"),
             Pair("document", "保存", "打开文档", "当前文档", "文档信息", "save", "document"),
-            Pair("layout", "布局", "视口", "打印", "出图配置", "layout", "viewport", "plot"),
+            Pair("layout", "布局", "视口", "打印", "出图", "出图配置", "layout", "viewport", "plot"),
             Pair("statistics", "统计", "审图", "图纸健康", "健康检查", "statistics", "health"),
-            Pair("layer", "图层", "线宽", "线型", "layer", "linetype"),
+            Pair("layer", "图层", "只显示", "隔离", "线宽", "线型", "layer", "linetype", "isolate"),
             Pair("style", "文字样式", "字体", "text style", "font"),
             Pair("selection", "选择", "选中", "选择集", "selection", "select"),
             Pair("entity", "实体", "对象属性", "删除实体", "复制", "镜像", "偏移", "阵列", "倒角", "圆角", "分解", "炸开", "entity", "object", "copy", "mirror", "offset", "array", "fillet", "chamfer", "explode"),
@@ -103,7 +103,7 @@ namespace CadAI.Host.AutoCAD.Hosting
             Pair("text", "文字", "文本", "注释", "note", "text"),
             Pair("block", "图块", "块属性", "插入块", "block", "attribute"),
             Pair("view", "缩放", "视图", "视口", "zoom", "viewport"),
-            Pair("delivery", "命令", "清理", "核查", "purge", "audit", "command"),
+            Pair("delivery", "命令", "清理", "核查", "导出pdf", "输出pdf", "pdf导出", "purge", "audit", "command"),
             Pair("batch", "批量", "批处理", "多步", "事务", "对比", "batch", "compare"),
             Pair("table", "表格", "明细表", "table"),
             Pair("xref", "外部参照", "参照", "xref", "attach"),

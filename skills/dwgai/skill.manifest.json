@@ -31,7 +31,8 @@
         "cad_layout_switch",
         "cad_layout_create",
         "cad_layout_rename",
-        "cad_layout_set_plot_config"
+        "cad_layout_set_plot_config",
+        "cad_batch_plot_frames"
       ],
       "statistics": [
         "cad_drawing_statistics",
