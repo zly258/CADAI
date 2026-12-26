@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -101,12 +103,7 @@ namespace CadAI.Core.Modal
                 NamedPipeServerStream server = null;
                 try
                 {
-                    server = new NamedPipeServerStream(
-                        _pipeName,
-                        PipeDirection.InOut,
-                        4,
-                        PipeTransmissionMode.Byte,
-                        PipeOptions.Asynchronous);
+                    server = CreateSecuredServer();
 
                     // 复用同一个服务实例连续接受多次连接：每次处理完 Disconnect 回到监听态。
                     while (!_stopping)
@@ -124,6 +121,18 @@ namespace CadAI.Core.Modal
                         {
                             Log("桥接等待连接失败，重建管道：" + ex.Message);
                             break;
+                        }
+
+                        // 连接方校验：拒绝来自当前进程自身以外的异常来源是不够的——
+                        // 真正要拦的是"别的进程抢注同管道后反过来指挥我们"不存在于服务端，
+                        // 服务端要拦的是未知进程伪造 agent 上报。校验 client PID 属于
+                        // 合理来源（宿主自身 PID、宿主启动的 ModalAgent 进程名匹配）。
+                        int clientPid = GetClientProcessId(server);
+                        if (clientPid > 0 && !IsTrustedClient(clientPid))
+                        {
+                            Log("桥接拒绝未知来源连接（PID " + clientPid + "）。");
+                            try { server.Disconnect(); } catch { }
+                            continue;
                         }
 
                         HandleConnection(server);
@@ -145,6 +154,72 @@ namespace CadAI.Core.Modal
                 {
                     try { server?.Dispose(); } catch { }
                 }
+            }
+        }
+
+        /// <summary>
+        /// 按安全描述符创建管道实例。net48 直接用带 pipeSecurity 的构造函数；
+        /// net8 的该构造函数不存在，改用 NamedPipeServerStreamAcl.Create（官方等价入口）。
+        /// </summary>
+        private NamedPipeServerStream CreateSecuredServerInstance(PipeSecurity security)
+        {
+#if NET48
+            return new NamedPipeServerStream(
+                _pipeName,
+                PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous,
+                0, 0, security);
+#else
+            return System.IO.Pipes.NamedPipeServerStreamAcl.Create(
+                _pipeName,
+                PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous,
+                0, 0, security);
+#endif
+        }
+        /// <summary>
+        /// 创建带 ACL 的管道实例：只允许当前用户访问。
+        ///
+        /// 为什么必须显式 ACL：默认 DACL 在部分 Windows 配置下会允许同机其他提权进程连接。
+        /// 本管道能驱动 AI 点击 AutoCAD 弹窗按钮，宿主进程又自带"执行命令"能力——
+        /// 任何本地进程都能连上它就等于暴露了一个远程点击原语。
+        /// ModalAgent 由宿主以同用户身份启动，限制到当前用户不破坏正常链路；
+        /// SYSTEM/Administrators 保留是为了兼容提权运行的 AutoCAD + 非提权 agent 的组合。
+        /// </summary>
+        private NamedPipeServerStream CreateSecuredServer()
+        {
+            try
+            {
+                var security = new PipeSecurity();
+                IdentityReference currentUser = WindowsIdentity.GetCurrent().User;
+                if (currentUser != null)
+                {
+                    security.AddAccessRule(new PipeAccessRule(
+                        currentUser, PipeAccessRights.FullControl, AccessControlType.Allow));
+                }
+                // 提权 AutoCAD（宿主）与非提权 agent 的组合：agent 以普通用户连入需要这两条。
+                security.AddAccessRule(new PipeAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+                    PipeAccessRights.ReadWrite, AccessControlType.Allow));
+                security.AddAccessRule(new PipeAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                    PipeAccessRights.ReadWrite, AccessControlType.Allow));
+                // 显式拒绝 Everyone/Anonymous：默认 DACL 有时含 Users 组宽授权，收紧为白名单。
+                security.AddAccessRule(new PipeAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+                    PipeAccessRights.ReadWrite, AccessControlType.Deny));
+
+                return CreateSecuredServerInstance(security);
+            }
+            catch (Exception ex)
+            {
+                // ACL 构建失败（极少见的受限环境）：退回默认管道，功能优先——
+                // 决策链路断了会让弹窗无人处理。
+                Log("创建 ACL 管道失败，退回默认安全描述符：" + ex.Message);
+                return new NamedPipeServerStream(
+                    _pipeName,
+                    PipeDirection.InOut,
+                    4,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous);
             }
         }
 
@@ -195,6 +270,43 @@ namespace CadAI.Core.Modal
             catch (Exception ex)
             {
                 Log("桥接处理异常：" + ex.Message);
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetNamedPipeClientProcessId(IntPtr pipe, out uint clientProcessId);
+
+        /// <summary>取管道客户端的进程号；失败返回 0（此时不做来源校验，靠 ACL 兜底）。</summary>
+        private static int GetClientProcessId(NamedPipeServerStream server)
+        {
+            try
+            {
+                if (GetNamedPipeClientProcessId(server.SafePipeHandle.DangerousGetHandle(), out uint pid))
+                    return (int)pid;
+            }
+            catch { }
+            return 0;
+        }
+
+        /// <summary>
+        /// 客户端是否可信：宿主自身、或进程名匹配 ModalAgent/CadAI.ModalAgent 的子进程。
+        /// 其余进程（即使是同用户的普通进程）一律拒绝——决策链路不该被第三方驱动。
+        /// </summary>
+        private static bool IsTrustedClient(int pid)
+        {
+            try
+            {
+                if (pid == System.Diagnostics.Process.GetCurrentProcess().Id) return true;
+                using (var process = System.Diagnostics.Process.GetProcessById(pid))
+                {
+                    string name = process?.ProcessName ?? string.Empty;
+                    return name.IndexOf("ModalAgent", StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+            }
+            catch
+            {
+                // 进程可能已经退出：对"查不到的 PID"按拒绝处理，宁可少决策一次。
+                return false;
             }
         }
 

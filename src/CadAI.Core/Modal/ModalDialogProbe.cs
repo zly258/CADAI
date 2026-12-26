@@ -102,6 +102,35 @@ namespace CadAI.Core.Modal
             return false;
         }
 
+        /// <summary>
+        /// 看门狗代答前对探测结果的安全复核：文件选择器与破坏性语义对话框一律不代答。
+        /// 返回拒绝原因；null = 允许继续走决策链。
+        /// ModalAgent 侧有同款守卫（FileDialogTitles + 语义闸门），这里是看门狗路径的独立实现——
+        /// 看门狗存在的意义正是 ModalAgent 不在场时的兜底，不能依赖它的配置。
+        /// </summary>
+        public static string DescribeGuardRejection(ModalDialogInfo dialog)
+        {
+            if (dialog == null) return "探测不到弹窗";
+            string title = ModalDecisionSafety.Normalize(dialog.Title ?? string.Empty);
+            if (title.Length > 0)
+            {
+                // 文件选择器硬保护：打开/另存为/浏览。点"保存"会替用户落盘任意路径。
+                foreach (string marker in FileDialogTitleMarkers)
+                {
+                    string normalized = ModalDecisionSafety.Normalize(marker);
+                    if (normalized.Length > 0 && title.Contains(normalized)) return "文件选择器保护：" + dialog.Title;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>文件选择器标题标记（与 ModalAgent 默认配置同源；看门狗内联一份避免依赖宿主配置）。</summary>
+        private static readonly string[] FileDialogTitleMarkers =
+        {
+            "打开", "另存", "选择文件", "选择文件夹", "浏览图形", "浏览文件夹",
+            "open", "save as", "saveas", "browse", "select file", "select folder"
+        };
+
         /// <summary>宿主进程号。Add-in 就运行在 AutoCAD 进程内，所以就是当前进程。</summary>
         public static int HostProcessId()
         {

@@ -118,6 +118,73 @@ namespace CadAI.Core.Modal
         /// <summary>按钮是否命中危险语义（用内置默认词表）。</summary>
         internal static bool IsDenied(string? label) => IsDenied(label, DefaultDenyWords);
 
+        /// <summary>
+        /// 破坏性对话框的正文语义标记（与按钮文本无关）。
+        ///
+        /// 历史教训：deny 名单只看按钮文字时，「覆盖 X？」「删除 X？」「是否保存对 X 的更改？」
+        /// 这类对话框的破坏性分支恰好是「是/Yes/确定/保存」——全部不在按钮黑名单里，
+        /// AI 或规则会把破坏性选择点掉。真正的判据必须是**对话框在问什么**：
+        /// 这些标题/正文片段一旦出现，除非命中的是显式否定动作（不保存/取消），
+        /// 否则一律拒绝自动点击。
+        ///
+        /// 刻意不含"替换"：字体替换提示（"是否将字体替换为…"）按产品策略要点确定继续，
+        /// 文件替换的场景已被"是否覆盖/已经存在"覆盖。
+        /// </summary>
+        internal static readonly string[] DestructiveDialogMarkers =
+        {
+            "是否要将更改保存", "是否保存对", "是否保存更改", "保存更改",
+            "是否覆盖", "已经存在", "是否删除", "确认删除", "确实要删除",
+            "是否放弃", "放弃更改", "是否重置", "是否清空", "要覆盖",
+            "doyouwanttosave", "doyouwanttooverwrite", "doyouwanttodelete",
+            "doyouwanttodiscard", "alreadyexists",
+            "overwriteexisting", "savechanges", "unsavedchanges"
+        };
+
+        /// <summary>
+        /// 显式否定动作词：破坏性对话框上，只有这类按钮（或取消）是安全的——
+        /// 它们的语义是"不执行那个破坏性操作"。注意「不保存」虽在按钮 deny 名单里
+        /// （AI 在非破坏性对话框上选它 = 丢用户数据），但在保存确认框上它是唯一安全分支，
+        /// 本闸门先查它再查按钮 deny。
+        /// </summary>
+        internal static readonly string[] SafeNegativeActions =
+        {
+            "不保存", "取消", "否", "关闭", "no", "cancel", "donotsave",
+            "dontsave", "donotsavechanges", "dontsavechanges", "close"
+        };
+
+        /// <summary>
+        /// 破坏性对话框闸门：标题+正文命中破坏性语义时，只放行显式否定动作。
+        /// 「是/Yes/确定/保存」这类按钮在这种对话框上就是执行破坏性操作本身。
+        /// 空按钮标签一律拒绝。
+        /// </summary>
+        internal static bool IsDeniedByDialogSemantics(string? titleBody, string? buttonLabel)
+        {
+            string button = Normalize(buttonLabel);
+            if (button.Length == 0) return true;
+
+            // 先查安全否定：保存确认框上的「不保存」虽然命中按钮 deny 名单，但它是
+            // 该对话框上唯一的"什么都不丢"分支，必须放行（与白名单规则行为一致）。
+            foreach (string safe in SafeNegativeActions)
+            {
+                string safeNormalized = Normalize(safe);
+                if (safeNormalized.Length > 0 && button == safeNormalized) return false;
+            }
+
+            if (IsDenied(buttonLabel)) return true;
+
+            string context = Normalize(titleBody);
+            if (context.Length == 0) return false;
+
+            bool destructive = false;
+            foreach (string marker in DestructiveDialogMarkers)
+            {
+                string normalized = Normalize(marker);
+                if (normalized.Length > 0 && context.Contains(normalized)) { destructive = true; break; }
+            }
+            // 不是显式否定动作的任意按钮（含"是/确定/保存"）在破坏性对话框上一律拒绝。
+            return destructive;
+        }
+
         /// <summary>按钮是否命中给定危险语义词表。空标签视为危险（拒绝）。</summary>
         internal static bool IsDenied(string? label, IReadOnlyList<string>? denyWords)
         {

@@ -93,19 +93,14 @@ namespace CadAI.ModalAgent
         public List<string> ExpanderButtons { get; set; } =
             new(CadAI.Core.Modal.ModalDecisionSafety.DefaultExpanderLabels);
 
-        /// <summary>默认应答规则（按顺序匹配，首条命中即执行）。</summary>
+        /// <summary>默认应答规则（按顺序匹配，首条命中即执行）。
+        /// 历史教训：曾有一条「会话更新保存框→保存（ClickPositive）」排在保存确认规则之前，
+        /// 且其 marker（是否要将更改保存到）是后者的子串——配置损坏回退默认值时，
+        /// 所有"是否保存更改"都会被点成「是」，静默落盘用户未要求的保存。
+        /// 现在保存类对话框一律走否定动作（不保存），破坏性语义兜底见
+        /// ModalDecisionSafety.IsDeniedByDialogSemantics。</summary>
         public List<ResponderRule> Rules { get; set; } = new()
         {
-            new ResponderRule
-            {
-                Name = "会话更新保存框→保存",
-                Match = MatchScope.Any,
-                Action = ResponderAction.ClickPositive,
-                Markers = new List<string>
-                {
-                    "多个文件已在当前会话中更新", "是否要将更改保存到"
-                }
-            },
             new ResponderRule
             {
                 Name = "保存确认框→不保存",
@@ -113,7 +108,7 @@ namespace CadAI.ModalAgent
                 Action = ResponderAction.ClickNegative,
                 Markers = new List<string>
                 {
-                    "是否要将更改保存", "已经在当前会话中更新", "是否保存对",
+                    "多个文件已在当前会话中更新", "是否要将更改保存", "已经在当前会话中更新", "是否保存对",
                     "doyouwanttosavethechanges", "doyouwanttosavechangesto", "savethechangestodocument"
                 }
             },

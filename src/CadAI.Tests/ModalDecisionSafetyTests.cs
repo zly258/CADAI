@@ -118,6 +118,43 @@ public class ModalDecisionSafetyTests
     }
 
     // ------------------------------------------------------------------
+    // 破坏性对话框语义闸门：deny 名单只看按钮文字时，
+    // 「覆盖 X？→是」「保存更改？→保存」全都不在按钮黑名单里，会被点掉。
+    // 闸门按"对话框在问什么"判定，只放行显式否定动作。
+    // ------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("是否要将更改保存到 D:\\a.dwg？", "是")]           // 保存确认框点"是"
+    [InlineData("是否要将更改保存到 D:\\a.dwg？", "Yes")]
+    [InlineData("是否要将更改保存到 D:\\a.dwg？", "保存")]
+    [InlineData("文件 a.dwg 已存在，是否覆盖？", "是")]            // 覆盖确认点"是"
+    [InlineData("文件 a.dwg 已存在，是否覆盖？", "确定")]
+    [InlineData("确认删除图层 XYZ 吗？", "是")]                    // 删除确认点"是"
+    [InlineData("Do you want to save changes to b.dwg?", "Yes")]  // 英文保存确认
+    [InlineData("Do you want to overwrite existing file?", "OK")]
+    public void IsDeniedByDialogSemantics_BlocksAffirmativeOnDestructiveDialogs(string titleBody, string button)
+        => Assert.True(ModalDecisionSafety.IsDeniedByDialogSemantics(titleBody, button));
+
+    [Theory]
+    [InlineData("是否要将更改保存到 D:\\a.dwg？", "不保存")]        // 保存确认框点"不保存"
+    [InlineData("是否要将更改保存到 D:\\a.dwg？", "否")]
+    [InlineData("是否要将更改保存到 D:\\a.dwg？", "取消")]
+    [InlineData("文件 a.dwg 已存在，是否覆盖？", "否")]
+    [InlineData("Do you want to save changes to b.dwg?", "No")]
+    [InlineData("Do you want to save changes to b.dwg?", "Cancel")]
+    [InlineData("字体未找到，是否替换？", "确定")]                  // 非破坏性对话框不受影响
+    [InlineData("教育版戳记提示", "确定")]
+    public void IsDeniedByDialogSemantics_AllowsNegativeOnDestructiveAndAnyOnBenign(string titleBody, string button)
+        => Assert.False(ModalDecisionSafety.IsDeniedByDialogSemantics(titleBody, button));
+
+    [Fact]
+    public void IsDeniedByDialogSemantics_BlankButtonIsAlwaysDenied()
+    {
+        Assert.True(ModalDecisionSafety.IsDeniedByDialogSemantics("普通提示", ""));
+        Assert.True(ModalDecisionSafety.IsDeniedByDialogSemantics("普通提示", "  "));
+    }
+
+    // ------------------------------------------------------------------
     // 候选窗口筛子：2026-10-13 AutoCAD 闪退复盘（主框架被当成弹窗）的回归防线。
     // ------------------------------------------------------------------
 

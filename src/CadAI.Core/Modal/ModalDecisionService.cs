@@ -233,6 +233,15 @@ namespace CadAI.Core.Modal
                 return none;
             }
 
+            // 破坏性对话框语义闸门：按钮文本干净但对话框在问"覆盖/删除/保存更改？"时，
+            // 「是/确定/保存」就是破坏性选择本身，一律拒绝（keep-negative 是唯一放行分支）。
+            if (ModalDecisionSafety.IsDeniedByDialogSemantics(request.Title + " " + request.Body, matched))
+            {
+                none.Reason = "对话框命中破坏性语义（覆盖/删除/保存更改类），按策略不点击：" + matched;
+                Audit(request, mode, raw, none, stopwatch.ElapsedMilliseconds);
+                return none;
+            }
+
             var decision = new ModalDialogDecision
             {
                 Id = request.Id,

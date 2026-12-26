@@ -296,7 +296,15 @@ namespace CadAI.Core.Modal
                         }
                     }
 
-                    // 保留基础无害 AutoCAD 弹窗规则
+                    // 保留宿主配置文件里的既有规则：历史缺陷是用户文件一旦存在就以它为唯一规则源，
+                    // 宿主的 AutoCAD 规则（代理信息/缺少SHX/保存确认框…）在用户第一次打开设置后全部消失。
+                    // 这里读取宿主配置（modal-agent.<id>.json 或 modal-agent.json）的 Rules 追加在用户规则之后。
+                    foreach (var hostRule in LoadHostRules(workingConfigDirectory()))
+                    {
+                        rules.Add(hostRule);
+                    }
+
+                    // 已知无害兜底（防止宿主配置也缺失时白名单空转）
                     rules.Add(new Dictionary<string, object>
                     {
                         ["Name"] = "已知无害弹窗→确定",
@@ -306,8 +314,12 @@ namespace CadAI.Core.Modal
                     });
                     payload["Rules"] = rules;
 
+                    // 原子写：崩溃中途写坏配置会触发 AgentConfig 走内置默认值回退。
                     string json = AgentJson.New().Serialize(payload);
-                    File.WriteAllText(userPath, json, Encoding.UTF8);
+                    string tempPath = userPath + ".tmp";
+                    File.WriteAllText(tempPath, json, Encoding.UTF8);
+                    if (File.Exists(userPath)) File.Replace(tempPath, userPath, null);
+                    else File.Move(tempPath, userPath);
                 }
 
                 // 若当前已初始化宿主，立即应用启停状态
@@ -325,6 +337,64 @@ namespace CadAI.Core.Modal
 
         /// <summary>命令行参数引用：路径可能含空格（用户名/ProgramData 自定义目录）。</summary>
         private static string Quote(string value) => "\"" + (value ?? string.Empty).Replace("\"", string.Empty) + "\"";
+
+        /// <summary>宿主配置文件所在目录（exe 同目录）：ApplyUserSettings 从中读取既有规则做合并。</summary>
+        private static string workingConfigDirectory()
+        {
+            try
+            {
+                string exePath = ResolveExePath();
+                if (!string.IsNullOrWhiteSpace(exePath)) return Path.GetDirectoryName(exePath);
+            }
+            catch { }
+            try { return Path.GetDirectoryName(typeof(ModalAgentLauncher).Assembly.Location); }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// 从宿主配置文件（modal-agent.&lt;id&gt;.json 优先，退 modal-agent.json）读取既有规则。
+        /// 轻量提取 "Rules" 数组里的每条 {Name/Match/Action/Markers}，解析失败返回空列表——
+        /// 合并是尽力而为，绝不因宿主配置读不到而阻断用户设置保存。
+        /// </summary>
+        private static List<Dictionary<string, object>> LoadHostRules(string directory)
+        {
+            var result = new List<Dictionary<string, object>>();
+            try
+            {
+                if (string.IsNullOrWhiteSpace(directory)) return result;
+                string hostConfig = Path.Combine(directory, "modal-agent." + _identity.ToLowerInvariant() + ".json");
+                if (!File.Exists(hostConfig)) hostConfig = Path.Combine(directory, "modal-agent.json");
+                if (!File.Exists(hostConfig)) return result;
+
+                var serializer = AgentJson.New();
+                if (!(serializer.DeserializeObject(File.ReadAllText(hostConfig)) is Dictionary<string, object> root)) return result;
+                if (!root.TryGetValue("Rules", out object raw) || !(raw is System.Collections.IEnumerable seq)) return result;
+
+                foreach (object item in seq)
+                {
+                    if (!(item is Dictionary<string, object> map)) continue;
+                    var markers = new List<string>();
+                    if (map.TryGetValue("Markers", out object markerObj) && markerObj is System.Collections.IEnumerable markerSeq)
+                    {
+                        foreach (object marker in markerSeq)
+                        {
+                            string text = Convert.ToString(marker);
+                            if (!string.IsNullOrWhiteSpace(text)) markers.Add(text.Trim());
+                        }
+                    }
+                    if (markers.Count == 0) continue;
+                    result.Add(new Dictionary<string, object>
+                    {
+                        ["Name"] = Convert.ToString(map.TryGetValue("Name", out object nameObj) ? nameObj : "宿主规则") ?? "宿主规则",
+                        ["Match"] = Convert.ToString(map.TryGetValue("Match", out object matchObj) ? matchObj : "Any") ?? "Any",
+                        ["Action"] = Convert.ToString(map.TryGetValue("Action", out object actionObj) ? actionObj : "ClickPositive") ?? "ClickPositive",
+                        ["Markers"] = markers
+                    });
+                }
+            }
+            catch { }
+            return result;
+        }
 
         /// <summary>
         /// 通知 ModalAgent 退出（置位其关机事件；找不到就是没在跑，忽略）。

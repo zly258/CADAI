@@ -190,6 +190,14 @@ namespace CadAI.Core.Modal
                     return;
                 }
 
+                // 文件选择器等硬保护（独立于 ModalAgent 的配置）：探测命中即放弃代答。
+                string guard = ModalDialogProbe.DescribeGuardRejection(dialog);
+                if (guard != null)
+                {
+                    Note(dialog.Title, elapsed, guard + "，保持不动交给人工。");
+                    return;
+                }
+
                 string labels = string.Join(" / ", dialog.Labels());
                 if (dialog.Buttons.Count == 0)
                 {

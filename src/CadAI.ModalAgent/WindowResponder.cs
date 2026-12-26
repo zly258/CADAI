@@ -138,6 +138,21 @@ namespace CadAI.ModalAgent
             {
                 if (!RuleMatches(rule, title, body, combined)) continue;
 
+                // 破坏性语义闸门（对全部规则动作生效，含 ClickPositive）：
+                // 规则是人工配置的，但配置可能拼错 marker（如「旧版本」误匹配到
+                // 「是否覆盖旧文件？」），这个进程外的最后一道闸保证任何规则
+                // 都不能在"覆盖/删除/保存更改？"类对话框上点肯定按钮。
+                // Ignore/Close 不点按钮，不受按钮语义约束。
+                bool actionClicksButton = rule.Action == ResponderAction.ClickPositive;
+                if (actionClicksButton && ModalDecisionSafety.IsDeniedByDialogSemantics(combined, null))
+                {
+                    LogThrottled("deny:" + title + ":" + rule.Name,
+                        $"[拒绝]「{title}」命中破坏性语义（规则「{rule.Name}」），保持弹窗交给人工");
+                    Emit("rule-deny", title, body, buttons.Choices, string.Empty,
+                        "破坏性对话框：规则「" + rule.Name + "」被语义闸门拦截");
+                    return false;
+                }
+
                 switch (rule.Action)
                 {
                     case ResponderAction.Ignore:
@@ -292,7 +307,10 @@ namespace CadAI.ModalAgent
                 }
 
                 // 危险语义二次闸门：宿主已过滤一遍，这里再拦一次（进程外最后一道）。
-                if (IsDenied(decision.Button))
+                // 除按钮文本外，还按对话框标题+正文判破坏性语义——
+                // 「覆盖 X？→是」这类破坏性分支按钮文本本身并不危险。
+                if (IsDenied(decision.Button)
+                    || ModalDecisionSafety.IsDeniedByDialogSemantics(title + " " + request.Body, decision.Button))
                 {
                     _log($"[拒绝]「{title}」决策按钮「{decision.Button}」命中危险语义，不点击");
                     Emit("bridge-deny", title, request.Body, request.Buttons, screenshot,
@@ -338,14 +356,10 @@ namespace CadAI.ModalAgent
             string label = NormalizeButtonText(ReadWindowText(button));
             BumpAttempts(dialog);
             SendMessageTimeout(button, BM_CLICK, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, 250, out _);
-            int id = GetDlgCtrlID(button);
-            if (id == 0 && (label is "确定" or "ok" or "是" or "yes" or "接受" or "accept"))
-                id = IDOK;
-            if (id != 0 && dialog != IntPtr.Zero)
-            {
-                // 同时向弹窗宿主投递 WM_COMMAND (BN_CLICKED=0, id)，确保标准对话框的消息循环能立刻捕获并退出模态循环
-                SendMessageTimeout(dialog, WM_COMMAND, (IntPtr)id, button, SMTO_ABORTIFHUNG, 250, out _);
-            }
+            // 历史缺陷：这里曾再向弹窗宿主补发一条 WM_COMMAND(BN_CLICKED, id)——
+            // 标准对话框收到 BM_CLICK 后按钮自己就会发 WM_COMMAND；补发的第二条
+            // 会让在关闭前做实际工作的处理器跑两遍，还可能命中已被销毁/复用的句柄。
+            // 只发 BM_CLICK，一处触发。
             // 把被点的按钮标题写进普通日志：事故复盘时"点了什么"比"命中了哪条规则"更关键
             // （2026-10-13 的日志只有规则名，看不出点的是主窗口上的空标题按钮）。
             _log($"[已点击]「{title}」（{rule} → 「{(label.Length == 0 ? "<无标题按钮>" : label)}」）");
@@ -571,6 +585,12 @@ namespace CadAI.ModalAgent
                 GetClassName(child, className, 256);
                 if (!string.Equals(className.ToString(), "Button", StringComparison.OrdinalIgnoreCase)) return true;
 
+                // 复选框/单选钮/分组框不是"选项分支"：点它们只切换状态、不关闭弹窗，
+                // 轮询会把同一个框反复重试到上限（历史缺陷：把「不再提示」复选框
+                // 当成弹窗按钮点 3 次）。按 Button 风格位过滤，只留普通/默认按钮。
+                int style = GetWindowLong(child, GWL_STYLE) & 0xF;
+                if (style != BS_PUSHBUTTON && style != BS_DEFPUSHBUTTON) return true;
+
                 string text = NormalizeButtonText(ReadWindowText(child));
                 int id = GetDlgCtrlID(child);
                 scan.Labels.Add(text);
@@ -700,6 +720,14 @@ namespace CadAI.ModalAgent
 
         [DllImport("user32.dll")]
         private static extern int GetDlgCtrlID(IntPtr hwnd);
+
+        private const int GWL_STYLE = -16;
+        // Button 控件的 BS_* 风格低 4 位（winuser.h）：只把普通/默认按钮当"选项分支"。
+        private const int BS_PUSHBUTTON = 0x0;
+        private const int BS_DEFPUSHBUTTON = 0x1;
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+        private static extern int GetWindowLong(IntPtr hwnd, int nIndex);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);

@@ -305,6 +305,20 @@ namespace CadAI.ModalAgent
                 string path = string.IsNullOrWhiteSpace(_config.LogFilePath)
                     ? Path.Combine(AppContext.BaseDirectory, "modal-agent.log")
                     : _config.LogFilePath;
+                // 轮换上限：日志无上限增长曾是缺陷（轮询每 60s 对每个窗口标题写一行，
+                // 标题随图纸变化，Program Files 下还会静默失败）。超过 2 MB 时改名留档，
+                // 只保留最近 2 份，避免磁盘慢性泄漏。
+                try
+                {
+                    var existing = new FileInfo(path);
+                    if (existing.Exists && existing.Length > 2 * 1024 * 1024)
+                    {
+                        string rotated = path + ".1";
+                        if (File.Exists(rotated)) File.Delete(rotated);
+                        File.Move(path, rotated);
+                    }
+                }
+                catch { }
                 _logStream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
                 _logWriter = new StreamWriter(_logStream, new System.Text.UTF8Encoding(true)) { AutoFlush = true };
                 _logWriter.WriteLine($"===== ModalAgent 启动 {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====");
