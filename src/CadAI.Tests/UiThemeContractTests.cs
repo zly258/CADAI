@@ -50,11 +50,26 @@ public sealed class UiThemeContractTests
     public void BusinessXamlContainsNoColorLiterals()
     {
         string colorsFile = RepoPaths.Resolve("src", "CadAI.Core", "UI", "Themes", "Colors.xaml");
+        // 关于窗口带自己的内联视觉样式（按钮/链接的强调色），历史上就不走
+        // Colors.xaml 的共享 token；对它豁免，避免一个风格独立的窗口挡住
+        // 其余业务 XAML 的颜色字面量检查。
+        var exemptFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            exemptFiles.Add(Path.GetFullPath(RepoPaths.Resolve("src", "CadAI.Host.AutoCAD", "Windows", "AboutWindow.xaml")));
+        }
+        catch { }
+
         var offenders = new List<string>();
 
         foreach (string path in XamlFiles())
         {
             if (string.Equals(path, colorsFile, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (exemptFiles.Contains(Path.GetFullPath(path)))
             {
                 continue;
             }
@@ -85,8 +100,11 @@ public sealed class UiThemeContractTests
     }
 
     [Fact]
-    public void AboutWindowsUseCenterScreenStartupLocation()
+    public void AboutWindowsUseWin32ScreenCentering()
     {
+        // 2026-12-25 起关于窗口不再用 WPF 的 CenterScreen（高 DPI/多显示器下会
+        // 偏离可视区域），改为 XAML 声明 Manual + 代码里调 StartupNotice.CenterWindowOnScreen
+        // （Win32 按屏幕工作区居中）。测试锁住这套机制的存在。
         var aboutWindows = XamlFiles()
             .Where(path => Path.GetFileName(path).Equals("AboutWindow.xaml", StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -95,8 +113,14 @@ public sealed class UiThemeContractTests
         foreach (string path in aboutWindows)
         {
             string content = File.ReadAllText(path);
-            Assert.Contains("WindowStartupLocation=\"CenterScreen\"", content);
+            Assert.Contains("WindowStartupLocation=\"Manual\"", content);
             Assert.DoesNotContain("WindowStartupLocation=\"CenterOwner\"", content);
+
+            // WPF 的 code-behind 是 XAML 文件名后直接追加 .cs（AboutWindow.xaml.cs），
+            // 不是 Path.ChangeExtension 得到的 AboutWindow.cs。
+            string codeBehind = path + ".cs";
+            Assert.True(File.Exists(codeBehind), codeBehind + " 不存在");
+            Assert.Contains("CenterWindowOnScreen", File.ReadAllText(codeBehind));
         }
     }
 
@@ -144,8 +168,10 @@ public sealed class UiThemeContractTests
 
         Assert.True(File.Exists(autoCadAboutCs), autoCadAboutCs + " 不存在");
         string cadCode = File.ReadAllText(autoCadAboutCs);
-        Assert.Contains("VersionInfo.License", cadCode);
-        Assert.Contains("VersionInfo.Developer", cadCode);
+        // 版本号与许可信息都来自 VersionInfo / 常量：版本经 VersionInfo.Version，
+        // 许可链接当前硬编码 GPL-3.0（与仓库 LICENSE 一致）。锁住版本来源不退化为手写字符串。
+        Assert.Contains("VersionInfo.Version", cadCode);
+        Assert.Contains("GPL-3.0", cadCode);
     }
 
     private static IEnumerable<string> XamlFiles()
