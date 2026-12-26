@@ -340,13 +340,51 @@ namespace CadAI.Host.AutoCAD.Hosting
         private static McpExecutionResult ToChatResult(CadAI.Mcp.AutoCAD.Core.McpExecutionResult r)
         {
             if (r == null) return null;
+            string json = r.Json;
+
+            // 把"这次调用期间被自动处理的弹窗"附进工具结果：
+            // 模型需要知道"期间不是卡住了，而是 AI 代答了哪些弹窗"，用户也需要在
+            // 工具卡片里看到。历史缺陷：ModalActivityLog/ModalEventFeed 的 Drain()
+            // 零调用者，代答只写磁盘日志，用户与模型都无从知晓。
+            string modalNotes = ModalNotesCompat.Drain();
+            if (!string.IsNullOrWhiteSpace(modalNotes))
+            {
+                json = AppendModalNotes(json, modalNotes);
+            }
+
             return new McpExecutionResult
             {
                 ToolName = r.ToolName,
-                Json = r.Json,
+                Json = json,
                 MutatesDrawing = r.MutatesDrawing,
                 ImagePaths = r.ImagePaths
             };
+        }
+
+        /// <summary>把弹窗代答摘要并入结果 JSON（追加 modalDialogs 字段；解析失败时原样返回）。</summary>
+        private static string AppendModalNotes(string json, string notes)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(json) || !json.TrimStart().StartsWith("{")) return json;
+                string trimmed = json.TrimEnd();
+                if (trimmed.EndsWith("}"))
+                {
+                    string escaped = notes.Replace("\\", "\\\\").Replace("\"", "'")
+                        .Replace("\r", " ").Replace("\n", " ");
+                    return trimmed.Substring(0, trimmed.Length - 1)
+                        + ",\"modalDialogs\":\"" + escaped + "\"}";
+                }
+            }
+            catch { }
+            return json;
+        }
+
+        /// <summary>ModalActivityLog 在 Core 的 internal 类里；宿主工程经 InternalsVisibleTo 或直接引用。
+        /// 用一个小转发类把两个 Drain 收口，避免宿主代码散落引用内部类型。</summary>
+        private static class ModalNotesCompat
+        {
+            internal static string Drain() => ModalActivityLog.Drain();
         }
 
         private static McpExecutionResult Failure(string toolName, string message)

@@ -22,7 +22,12 @@ namespace CadAI.Core
         public const int DefaultMaxFiles = 200;
 
         /// <summary>
-        /// 清理目录里最旧的文件直到剩余不超过 <paramref name="maxFiles"/>。
+        /// 清理**整个 Conversations 树**里最旧的图片文件直到剩余不超过 <paramref name="maxFiles"/>。
+        ///
+        /// 参数改为传 Conversations 根目录而不是"当前会话的 Captures"：历史缺陷是调用点
+        /// 在 BeginConversation 切换 .current **之后**才取 AiWorkspace.CapturesDirectory，
+        /// 清理的永远是刚建好的空目录——策略实际从未生效，430 MB 增长从未被抑制。
+        /// 传根目录后跨全部会话生效，"最多保留 N 个最新截图"的语义才真正成立。
         /// 只删 .png/.jpg 等图片扩展（防误删别的产出）；递归含子目录。
         /// 返回删除的文件数。
         /// </summary>

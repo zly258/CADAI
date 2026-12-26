@@ -25,6 +25,14 @@ namespace CadAI.Core
         private const string TailSeparator = "\n…[原文末尾]…\n";
         public const string CompactionMarker = "[自动压缩的历史上下文]";
 
+        /// <summary>
+        /// 该系统消息是否为压缩摘要（承载用户原始需求与任务状态，恢复历史时必须保留）。
+        /// Restore 侧用它与"旧的主系统提示词/会话期注入"区分开。
+        /// </summary>
+        public static bool IsCompactionSummary(string content)
+            => !string.IsNullOrWhiteSpace(content)
+               && content.StartsWith(CompactionMarker, StringComparison.Ordinal);
+
         private static readonly string[] SalientKeys =
         {
             "success", "ok", "message", "data", "pass", "score", "hard_failures", "improved", "rolled_back", "applied",
@@ -307,6 +315,26 @@ namespace CadAI.Core
             builder.AppendLine("[当前任务状态]");
             builder.AppendLine(string.IsNullOrWhiteSpace(taskState) ? "(尚未采集)" : taskState.Trim());
 
+            // 用户原始需求必须**完整**保留：压缩摘要按"新的在前"填预算时，早期用户消息
+            // 会被截断/省略——历史缺陷是长任务后期模型"忘了用户最初的要求"。
+            // 用户消息不参与预算竞争，始终完整放最前面（超长时才做防护性截断）。
+            var userRequirements = new List<string>();
+            foreach (AgentMessage message in older)
+            {
+                if (message == null || !string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!(message.Content is string text) || string.IsNullOrWhiteSpace(text)) continue;
+                // 系统注入的伪 user 消息（视觉校验反馈等）不算用户需求。
+                if (text.StartsWith("[系统自动", StringComparison.OrdinalIgnoreCase)) continue;
+                userRequirements.Add(text.Trim());
+            }
+            if (userRequirements.Count > 0)
+            {
+                builder.AppendLine();
+                builder.AppendLine("[用户原始需求（完整保留，最高优先级）]");
+                foreach (string requirement in userRequirements)
+                    builder.AppendLine("- " + Cap(requirement.Replace("\r", " "), 2000));
+            }
+
             if (!string.IsNullOrWhiteSpace(priorSummary))
             {
                 builder.AppendLine();
@@ -344,9 +372,14 @@ namespace CadAI.Core
         {
             string role = (message?.Role ?? "unknown").ToUpperInvariant();
             string name = string.IsNullOrWhiteSpace(message?.Name) ? string.Empty : " " + message.Name;
+            // 用户消息给更大的保留额度（1200 而不是 400）：用户的约束/尺寸/要求被截掉
+            // 后模型在长任务后期会"忘记需求"——工具结果可以压缩，用户的话不能随意截。
+            int budget = message?.Role != null && string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase)
+                ? 1200
+                : 400;
             string content = message?.Role != null && string.Equals(message.Role, "tool", StringComparison.OrdinalIgnoreCase)
                 ? CompactToolResult(ToText(message.Content), ToolResultDigestCharacters)
-                : ToCompactText(message?.Content, 400);
+                : ToCompactText(message?.Content, budget);
             string calls = message?.ToolCalls == null ? string.Empty : " tool_calls=" + ToCompactText(message.ToolCalls, 300);
             return "- " + role + name + ": " + content + calls;
         }

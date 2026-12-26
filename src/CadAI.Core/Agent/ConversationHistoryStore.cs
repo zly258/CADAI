@@ -260,6 +260,43 @@ namespace CadAI.Core
             if (File.Exists(path)) { File.SetAttributes(path, FileAttributes.Normal); File.Delete(path); }
             string snapshot = SnapshotPath(path);
             if (File.Exists(snapshot)) File.Delete(snapshot);
+
+            // 会话附属目录（Models/Drawings/Exports/Captures/…）一并清理：
+            // 历史缺陷：只删两个记录文件，整个会话文件夹（可能数百 MB 的截图/导出/模型）
+            // 留在磁盘上，而 UI 提示的是"此操作不可恢复"。目录必须与历史文件同盘同级，
+            // 且不在白名单外（防 path 变量异常时误删别的目录）。
+            try
+            {
+                string directory = Path.GetDirectoryName(Path.GetFullPath(path));
+                if (!string.IsNullOrWhiteSpace(directory))
+                {
+                    string conversationsRoot = Path.GetDirectoryName(directory);
+                    string conversationFolder = Path.GetFileName(directory);
+                    // 只清理位于 Conversations\<名字> 结构下的目录（历史 md 与其文件夹同名规则）。
+                    string parent = Path.GetFileName(conversationsRoot ?? string.Empty);
+                    if (string.Equals(parent, "Conversations", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(conversationFolder, ".current", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 路径形如 Conversations\<name>\xxx.md —— 会话目录是 <name> 本身；
+                        // 若 md 就直接放在 Conversations\<name>.md，同名的附属目录是 Conversations\<name>\。
+                        string sibling = Path.Combine(conversationsRoot, Path.GetFileNameWithoutExtension(path));
+                        string ownFolder = Path.Combine(directory, Path.GetFileNameWithoutExtension(path));
+                        foreach (string candidate in new[] { sibling, ownFolder })
+                        {
+                            if (Directory.Exists(candidate)
+                                && string.Equals(Path.GetFullPath(candidate),
+                                    Path.GetFullPath(candidate).TrimEnd(Path.DirectorySeparatorChar), StringComparison.Ordinal))
+                            {
+                                Directory.Delete(candidate, true);
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // 附属目录清理失败不抛：记录文件已删除，剩余目录由后续清理策略兜底。
+            }
         }
 
         public static string ReadTitle(string path)

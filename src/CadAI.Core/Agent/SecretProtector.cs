@@ -19,6 +19,9 @@ namespace CadAI.Core
         /// <summary>密文前缀标记：带此前缀的值按 DPAPI 密文解析，其余按明文兼容读取。</summary>
         private const string Prefix = "dpapi:";
 
+        /// <summary>最近一次 Protect 是否降级成了明文（true = DPAPI 失败，调用方应提示用户而不是静默落盘）。</summary>
+        public static bool LastProtectFellBackToPlain { get; private set; }
+
         public static string Protect(string plainText)
         {
             if (string.IsNullOrEmpty(plainText)) return string.Empty;
@@ -27,12 +30,15 @@ namespace CadAI.Core
             {
                 byte[] encrypted = System.Security.Cryptography.ProtectedData.Protect(
                     plain, Entropy(), System.Security.Cryptography.DataProtectionScope.CurrentUser);
+                LastProtectFellBackToPlain = false;
                 return Prefix + Convert.ToBase64String(encrypted);
             }
             catch (Exception ex)
             {
                 // DPAPI 不可用（极少数精简系统）：退回明文并留痕，宁可降级也不能让保存失败。
+                // 但必须显式标记：历史缺陷是明文密钥被静默写盘，用户完全不知道密钥已裸奔。
                 AiExceptionGuard.Log("SecretProtector.Protect", ex);
+                LastProtectFellBackToPlain = true;
                 return plainText;
             }
         }

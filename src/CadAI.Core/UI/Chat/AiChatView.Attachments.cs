@@ -688,6 +688,25 @@ namespace CadAI.Core
                         false);
                     _queuePaused = true;
                 }
+                else if (_session.AwaitingUserAnswer)
+                {
+                    // AI 在等待用户回答：暂停队列并显式提示。
+                    // 历史缺陷：AI 在正文里提了问题、回合"正常完成"，队列把下一条消息
+                    // 立刻丢进去——问题永远没被回答，后续轮次还被悬空的问题污染上下文。
+                    _queuePaused = true;
+                    AppendMessage(
+                        "system",
+                        UiLanguage.T(
+                            "AI 正在等待你的回答，已暂停待发送队列。回复后点击「继续执行」恢复队列。",
+                            "The AI is waiting for your answer. The message queue is paused; resume it after replying."),
+                        false);
+                    NotifyTurnAttention();
+                }
+                else if (_messageQueue.Count > 0)
+                {
+                    // 非提问的正常完成也提醒一次：批量队列跑完一轮，用户往往在别的窗口。
+                    NotifyTurnAttention();
+                }
             }
             catch (OperationCanceledException)
             {

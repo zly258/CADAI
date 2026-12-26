@@ -53,6 +53,43 @@ namespace CadAI.Core
             return AiFailureKind.Permanent;
         }
         public static bool IsRetryable(AiFailureKind kind) => kind == AiFailureKind.Transient;
+
+        /// <summary>
+        /// 从异常消息里提取服务端建议的重试等待（HTTP Retry-After，秒或 HTTP-date）。
+        /// 请求失败消息格式固定为 "AI 请求失败 {status}: {body}"，body 是响应头解析不到的
+        /// 情况下由调用方拼进去的；对带响应头的 429/503，正文里也常带 retryAfter 提示。
+        /// 提取不到返回 null（调用方退回指数退避）。
+        /// </summary>
+        public static TimeSpan? ExtractRetryAfter(Exception exception)
+        {
+            if (exception == null) return null;
+            for (Exception current = exception; current != null; current = current.InnerException)
+            {
+                string message = current.Message ?? string.Empty;
+                if (message.Length == 0) continue;
+
+                // 常见三种写法：Retry-After: 8 / retryAfter=8 / "retry_after": 8
+                foreach (string marker in new[] { "retry-after", "retryafter", "retry_after" })
+                {
+                    int idx = message.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                    if (idx < 0) continue;
+                    int digitsStart = -1;
+                    for (int i = idx + marker.Length; i < Math.Min(message.Length, idx + marker.Length + 40); i++)
+                    {
+                        if (char.IsDigit(message[i])) { digitsStart = i; break; }
+                        if (message[i] == '\n' || message[i] == '\r') break;
+                    }
+                    if (digitsStart < 0) continue;
+                    int end = digitsStart;
+                    while (end < message.Length && (char.IsDigit(message[end]) || message[end] == '.')) end++;
+                    if (double.TryParse(message.Substring(digitsStart, end - digitsStart),
+                            System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture,
+                            out double seconds) && seconds > 0 && seconds <= 600)
+                        return TimeSpan.FromSeconds(seconds);
+                }
+            }
+            return null;
+        }
         // 指数退避加 ±25% 抖动：多个客户端同时失败重试时会形成同步重试风暴，
         // 纯确定性 backoff 会把风暴固定在同一些时间点上。
         // net48 没有 Random.Shared，用带锁的静态实例即可（抖动不需要加密强度）。

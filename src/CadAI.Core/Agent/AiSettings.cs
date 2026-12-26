@@ -386,16 +386,45 @@ namespace CadAI.Core
                     settings.ReasoningEnabled = preferences.ReasoningEnabled;
                     settings.ReasoningEffort = NormalizeReasoningEffort(preferences.ReasoningEffort);
                 }
+                SettingsFileHealthy = true;
             }
             catch
             {
                 // 用户设置文件无法读取时保留部署的运行时默认值。
+                // 标记文件异常：后续 Save() 会先把损坏文件改名为 .corrupt 备份，
+                // 而不是直接覆盖——历史缺陷是坏文件被静默重置后又被 Save 覆盖，
+                // 用户的端点/密钥配置彻底蒸发且无从恢复。
+                SettingsFileHealthy = false;
+                MarkCorruptSettingsFile(userSettingsPath);
             }
 
             settings.ApplyManagedConnection(runtime);
             settings.Normalize();
             settings.EnsureProfiles();
             return settings;
+        }
+
+        /// <summary>最近一次 Load 时用户设置文件是否完好（false = 读取失败走了默认值）。</summary>
+        internal static bool SettingsFileHealthy { get; private set; } = true;
+
+        /// <summary>损坏设置文件的备份路径标记，避免重复改名。</summary>
+        private static string _lastCorruptBackupPath;
+
+        /// <summary>
+        /// 把读不出来的设置文件改名保留（.corrupt-时间戳），不让下一次 Save 覆盖掉仅存的现场。
+        /// 重复 Load 不重复改名（备份已存在就跳过）。
+        /// </summary>
+        private static void MarkCorruptSettingsFile(string path)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+                string backup = path + ".corrupt-" + DateTime.Now.ToString("{{SECRET_6uxn06ra}}");
+                if (File.Exists(backup)) return;
+                File.Copy(path, backup, true);
+                _lastCorruptBackupPath = backup;
+            }
+            catch { }
         }
 
         public void Save()
@@ -409,6 +438,19 @@ namespace CadAI.Core
             File.WriteAllText(temp, ToUserSettingsJson());
             if (File.Exists(target)) File.Replace(temp, target, null);
             else File.Move(temp, target);
+            // DPAPI 失败 = 密钥以明文落盘：写一条同目录警告文件让用户可发现。
+            // 历史缺陷是完全静默——用户不知道密钥已经不加密地躺在磁盘上。
+            if (SecretProtector.LastProtectFellBackToPlain && !string.IsNullOrWhiteSpace(ApiKey))
+            {
+                try
+                {
+                    File.WriteAllText(
+                        target + ".plaintext-key-warning.txt",
+                        DateTime.Now + "\nDPAPI 加密不可用，API 密钥本次以明文写入 " + Path.GetFileName(target)
+                        + "。请检查系统用户配置文件服务是否正常，或改用环境变量传密钥。\n");
+                }
+                catch { }
+            }
         }
 
         internal string ToUserSettingsJson()

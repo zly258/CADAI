@@ -17,7 +17,10 @@ namespace CadAI.Core
 {
     internal sealed class AgentToolCall { public string Id { get; set; } = string.Empty; public string Name { get; set; } = string.Empty; public string ArgumentsJson { get; set; } = string.Empty; public object Raw { get; set; } = null!; }
     internal sealed class AgentUsage { public int PromptTokens { get; set; } public int CompletionTokens { get; set; } public int TotalTokens { get; set; } public bool IsEstimated { get; set; } public TimeSpan Duration { get; set; } }
-    internal sealed class AgentCompletion { public string Content { get; set; } = string.Empty; public string ReasoningContent { get; set; } = string.Empty; public List<AgentToolCall> ToolCalls { get; } = new List<AgentToolCall>(); public object? RawToolCalls { get; set; } public AgentUsage Usage { get; set; } = new AgentUsage(); }
+    internal sealed class AgentCompletion { public string Content { get; set; } = string.Empty; public string ReasoningContent { get; set; } = string.Empty; public List<AgentToolCall> ToolCalls { get; } = new List<AgentToolCall>(); public object? RawToolCalls { get; set; } public AgentUsage Usage { get; set; } = new AgentUsage();
+        /// <summary>服务端最后一次报告的 finish_reason（stop/tool_calls/length…；null = 未上报）。length 表示输出被 max_tokens 截断。</summary>
+        public string FinishReason { get; set; }
+    }
     internal sealed class AgentImageReview { public string Content { get; set; } = string.Empty; public AgentUsage Usage { get; set; } = new AgentUsage(); }
     internal sealed class StreamingCallbacks { public Action<string> OnContentDelta { get; set; } = null!; public Action<string> OnReasoningDelta { get; set; } = null!; public Action OnStreamReset { get; set; } = null!; public Action<int, string> OnRetry { get; set; } = null!; }
 
@@ -71,7 +74,10 @@ namespace CadAI.Core
                         last = ex;
                         callbacks.OnStreamReset?.Invoke();
                         callbacks.OnRetry?.Invoke(attempt, ex.Message);
-                        await Task.Delay(AiRequestPolicy.BackoffFor(attempt), cancellationToken).ConfigureAwait(false);
+                        // 服务端明确给了 Retry-After（429/503 响应头）就按它的来：
+                        // 忽略它用指数退避会在限流期反复撞墙。拿不到再退回指数退避。
+                        TimeSpan delay = AiRequestPolicy.ExtractRetryAfter(ex) ?? AiRequestPolicy.BackoffFor(attempt);
+                        await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
@@ -82,6 +88,11 @@ namespace CadAI.Core
                 }
 
                 if (isLastModel) break;
+
+                // 上下文超限不换备用模型：同一个超尺寸 payload 打谁都是 400，
+                // 历史缺陷是先跑完整条备用链（attempts × models × 300s）才轮到压缩。
+                if (AgentContextCompactor.IsContextLimitError(last))
+                    throw last;
 
                 string next = chain[modelIndex + 1];
                 callbacks.OnStreamReset?.Invoke();
@@ -364,6 +375,17 @@ namespace CadAI.Core
             return false;
         }
 
+        /// <summary>
+        /// 等待一个任务，超时经由取消令牌触发。等价于 net5+ 的 task.WaitAsync(token)，
+        /// 供 net48 使用。令牌取消时抛 OperationCanceledException；任务自身异常原样抛出。
+        /// </summary>
+        private static async Task<T> AwaitWithStallTimeout<T>(Task<T> task, CancellationToken token)
+        {
+            var completed = await Task.WhenAny(task, Task.Delay(Timeout.InfiniteTimeSpan, token)).ConfigureAwait(false);
+            if (completed != task) throw new OperationCanceledException(token);
+            return await task.ConfigureAwait(false);
+        }
+
         private static bool ShouldRetry(Exception exception, int attempt, int maxAttempts = 0)
         {
             int limit = maxAttempts > 0 ? maxAttempts : AiRequestPolicy.MaxAttempts;
@@ -396,6 +418,10 @@ namespace CadAI.Core
             var contentLoop = new RepetitionDetector();
             var reasoningLoop = new RepetitionDetector();
             var toolParts = new Dictionary<int, ToolCallAccumulator>();
+            // finish_reason：服务端标注这一轮流为什么结束。length = max_tokens 截断，
+            // 正常结束应为 stop/tool_calls。历史缺陷：从不读这个字段——网关空闲超时
+            // 或输出上限截断的半截回答被当成完整答案，参数被截断的 tool_call 照常执行。
+            string finishReason = null;
 
             using (var request = new HttpRequestMessage(HttpMethod.Post, GetChatCompletionsEndpoint()))
             {
@@ -406,8 +432,12 @@ namespace CadAI.Core
                 // 立即解除，正文读取只受用户 cancellationToken 约束。
                 TimeSpan firstByteTimeout = TimeSpan.FromSeconds(_settings.RequestTimeoutSeconds);
                 using (var firstByteCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                // 行间 stall 守护：每读到一行就续期。两帧之间的间隔超过 firstByteTimeout 判死。
+                using (var stallCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
                 {
                     firstByteCts.CancelAfter(firstByteTimeout);
+                    TimeSpan stallInterval = firstByteTimeout;
+                    stallCts.CancelAfter(stallInterval);
                     try
                     {
                         using (HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, firstByteCts.Token).ConfigureAwait(false))
@@ -436,7 +466,14 @@ namespace CadAI.Core
                         while (true)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            string line = await reader.ReadLineAsync().ConfigureAwait(false);
+                            // 行间 stall 超时：半开连接会让 ReadLineAsync 永久挂起（响应头已到、
+                            // HttpClient.Timeout 不覆盖正文读取）。两帧之间超过请求超时即判死，
+                            // 转成 TimeoutException 交给上层按可重试错误处理。
+                            // net48 没有 Task.WaitAsync，用 WhenAny 兼容写法。
+                            Task<string> readTask = reader.ReadLineAsync();
+                            string line = await AwaitWithStallTimeout(readTask, stallCts.Token).ConfigureAwait(false);
+                            // 读到一行：续期行间计时（活流不断重置）。
+                            stallCts.CancelAfter(stallInterval);
                             if (line == null) break;
                             if (line.Length == 0) continue;
                             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
@@ -449,6 +486,9 @@ namespace CadAI.Core
                             AgentUsage? reported = ReadUsage(root);
                             if (reported != null) usage = reported;
                             Dictionary<string, object> choice = FirstDictionary(GetValue(root, "choices"));
+                            // 记录最后一次出现的 finish_reason（中间 chunk 为 null，最后一个 chunk 才带值）。
+                            string chunkFinish = Convert.ToString(GetValue(choice, "finish_reason") ?? string.Empty);
+                            if (!string.IsNullOrWhiteSpace(chunkFinish)) finishReason = chunkFinish;
                             Dictionary<string, object> delta = AsDictionary(GetValue(choice, "delta"));
                             if (delta.Count == 0) delta = AsDictionary(GetValue(choice, "message"));
                             if (delta.Count == 0) continue;
@@ -494,8 +534,9 @@ namespace CadAI.Core
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
-                        // 只有首字节超时（非用户取消）会走到这里：转成可重试的超时异常。
-                        throw new TimeoutException("AI 服务在 " + (int)firstByteTimeout.TotalSeconds + " 秒内未返回响应头。");
+                        // 首字节超时与行间 stall 超时（非用户取消）都走到这里：
+                        // 转成可重试的超时异常。
+                        throw new TimeoutException("AI 服务在 " + (int)stallInterval.TotalSeconds + " 秒内未返回数据（响应头或下一帧）。");
                     }
                     catch (Exception ex) when (cancellationToken.IsCancellationRequested)
                     {
@@ -508,6 +549,15 @@ namespace CadAI.Core
 
             result.Content = content.ToString();
             result.ReasoningContent = reasoning.ToString();
+            result.FinishReason = finishReason;
+            // 截断保护：length（max_tokens 用尽）结束且没有工具调用时，把截断状态写进正文，
+            // 让上层与用户知道这不是完整回答。带工具调用的截断不能加后缀——会把截断的
+            // arguments 缺陷掩盖掉，这里让调用照常上报，但 FinishReason 字段已可供上层判断。
+            if (string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase)
+                && toolParts.Count == 0 && content.Length > 0)
+            {
+                result.Content += "\n\n[Truncated by output token limit — this answer is incomplete.]";
+            }
             var rawCalls = new List<object>();
             var outputForEstimate = new StringBuilder(result.Content).Append(result.ReasoningContent);
             foreach (KeyValuePair<int, ToolCallAccumulator> pair in toolParts.OrderBy(p => p.Key))

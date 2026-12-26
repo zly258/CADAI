@@ -190,6 +190,11 @@ namespace CadAI.Core
         private static bool LooksLikeUninvokedToolIntent(string content)
         {
             if (string.IsNullOrWhiteSpace(content)) return false;
+            // 先排除"向用户提问"：提问收尾的回合是合法结束，绝不能当成漏发工具
+            // 强制续跑（历史缺陷：AI 问"接下来进行加工前，请确认材料？"会被
+            // "接下来进行"短语误判，问题被吞掉、回合被强行续跑）。
+            if (LooksLikeQuestionToUser(content)) return false;
+
             string text = content.ToLowerInvariant();
             // 1. 工具名标记由宿主语义配置提供（AutoCAD: cad_，AutoCAD: cad_）。
             foreach (string marker in ChatCoreHostConfig.Current.UninvokedIntentToolMarkers)
@@ -210,6 +215,43 @@ namespace CadAI.Core
                 return true;
             }
 
+            return false;
+        }
+
+        /// <summary>征询语：出现即视为"AI 在等用户回答"的强信号。</summary>
+        private static readonly string[] ClarificationPhrases =
+        {
+            "请确认", "请提供", "请告诉我", "请说明", "请补充", "是否需要", "是否继续",
+            "还是", "请选择", "请指示", "请回复", "等你确认", "等你回复",
+            "please confirm", "please provide", "please specify", "please clarify",
+            "please let me know", "which one", "which option"
+        };
+
+        /// <summary>
+        /// 判断模型最终正文是否在等待用户回答（以问号收尾或含明确征询语）。
+        /// 用于回合结束时暂停待发送队列：AI 提了问题就等用户回答，
+        /// 不要把下一条排队消息丢进一个悬而未决的对话。
+        /// </summary>
+        private static bool LooksLikeQuestionToUser(string content)
+        {
+            if (string.IsNullOrWhiteSpace(content)) return false;
+            string text = content.Trim();
+
+            // 去掉 Markdown 代码块再判定：代码里的问号不代表 AI 在提问。
+            int fenceIndex = text.IndexOf("```", StringComparison.Ordinal);
+            if (fenceIndex >= 0) text = text.Substring(0, fenceIndex).Trim();
+            if (text.Length == 0) return false;
+
+            // 1) 以问号收尾（容忍尾部引号/加粗标记）。
+            string tail = text.TrimEnd('*', '_', '"', '「', '」', '」', '）', ')', '。', '.');
+            if (tail.EndsWith("？") || tail.EndsWith("?")) return true;
+
+            // 2) 明确征询语（只看正文，不看工具名等英文标识）。
+            string lower = text.ToLowerInvariant();
+            foreach (string phrase in ClarificationPhrases)
+            {
+                if (lower.Contains(phrase)) return true;
+            }
             return false;
         }
 

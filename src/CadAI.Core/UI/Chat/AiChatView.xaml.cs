@@ -231,6 +231,61 @@ namespace CadAI.Core
             return ((int)value.TotalMinutes).ToString("00") + ":" + value.Seconds.ToString("00");
         }
 
+        /// <summary>
+        /// 回合结束（AI 提问等待回答 / 有排队任务时完成）的用户提醒：
+        /// 系统提示音 + 任务栏闪烁。用户常常切到别的窗口工作，
+        /// 历史缺陷是 AI 问完问题或跑完一轮后界面毫无动静，用户几分钟后才发现。
+        /// 全部失败自吞——提醒是增强手段，绝不能因为它打断回合收尾。
+        /// </summary>
+        private void NotifyTurnAttention()
+        {
+            try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+            try
+            {
+                Window window = OwnerWindow;
+                if (window != null) FlashWindow(window);
+            }
+            catch { }
+        }
+
+        // ===== 任务栏闪烁（FlashWindowEx）=====
+        // 用户全局规则场景之外的既有 Win32 先例（WindowPlacement 屏幕居中）同款做法：
+        // 与 UI 相关的最小 P/Invoke，不做任何封装层。
+        private const uint FLASHW_ALL = 3;
+        private const uint FLASHW_TIMERNOFG = 12;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct FLASHWINFO
+        {
+            public uint cbSize;
+            public IntPtr hwnd;
+            public uint dwFlags;
+            public uint uCount;
+            public uint dwTimeout;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
+
+        private static void FlashWindow(Window window)
+        {
+            try
+            {
+                IntPtr handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+                if (handle == IntPtr.Zero) return;
+                var info = new FLASHWINFO
+                {
+                    cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(FLASHWINFO)),
+                    hwnd = handle,
+                    dwFlags = FLASHW_ALL | FLASHW_TIMERNOFG,
+                    uCount = uint.MaxValue,
+                    dwTimeout = 0
+                };
+                FlashWindowEx(ref info);
+            }
+            catch { }
+        }
+
         private void InvokeUi(Action action) { if (Dispatcher.CheckAccess()) action(); else Dispatcher.Invoke(action); }
         private void AddDiagnostic(string title, string body, bool code) => _diagnostics.Add(new DiagnosticEntry { Time = DateTime.Now, Title = title ?? string.Empty, Body = body ?? string.Empty, Code = code });
 

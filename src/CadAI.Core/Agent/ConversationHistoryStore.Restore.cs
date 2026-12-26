@@ -105,6 +105,19 @@ namespace CadAI.Core
         {
             var result = new List<AgentMessage>();
             var pending = new Dictionary<string, AgentToolCall>();
+            // 压缩摘要必须跨恢复存活：旧对话快照里的 CompactionMarker 系统消息承载着
+            // "用户原始需求 + 任务状态"。历史缺陷：恢复时跳过全部 system 消息，
+            // 重载对话后所有压缩成果蒸发，模型只剩零散工具结果。
+            // 这里保留**压缩摘要**与任务快照类消息，仍丢弃旧的主系统提示词（第一条）
+            // 与会话期注入的 [Active Host Context]（宿主状态每次进入会话时重新采集）。
+            var preservedSystem = new List<AgentMessage>();
+            foreach (AgentMessage message in source ?? Enumerable.Empty<AgentMessage>())
+            {
+                if (message == null) continue;
+                if (message.Role != "system") continue;
+                if (!(message.Content is string text)) continue;
+                if (AgentContextCompactor.IsCompactionSummary(text)) preservedSystem.Add(message);
+            }
             Action finishPending = () =>
             {
                 foreach (AgentToolCall call in pending.Values)
@@ -115,8 +128,15 @@ namespace CadAI.Core
             foreach (AgentMessage message in source ?? Enumerable.Empty<AgentMessage>())
             {
                 if (message == null) continue;
-                // 使用当天的系统提示词与工具策略，绝不复用旧的已保存指令块。
-                if (message.Role == "system") continue;
+                // 使用当天的系统提示词与工具策略，绝不复用旧的已保存指令块；
+                // 但压缩摘要（见上）与宿主运行上下文除外——前者是压缩成果，
+                // 后者会在 RestoreHistory 的调用方由 AgentSession 重新注入当前值。
+                if (message.Role == "system")
+                {
+                    if (message.Content is string text && AgentContextCompactor.IsCompactionSummary(text))
+                        result.Add(new AgentMessage { Role = "system", Content = text });
+                    continue;
+                }
                 if (message.Role == "tool")
                 {
                     if (!string.IsNullOrEmpty(message.ToolCallId) && pending.Remove(message.ToolCallId)) result.Add(message);

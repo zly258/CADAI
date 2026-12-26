@@ -29,6 +29,15 @@ namespace CadAI.Core
         /// 开一段新对话接着做更快也更稳。
         /// </summary>
         internal bool BudgetExhausted { get; private set; }
+
+        /// <summary>
+        /// 本轮结束时 AI 是否在等待用户回答。
+        /// 判定：模型在正文里提出了问题（问号结尾或明确的征询语），且没有同时给出
+        /// "已完成/已停止"式的收尾——此时回合正常结束但任务并未完成。
+        /// 界面据此**暂停待发送队列**并提醒用户，而不是把下一条排队消息直接丢给一个
+        /// 悬而未决的对话（历史缺陷：AI 提了问题、队列照跑，问题永远没被回答）。
+        /// </summary>
+        internal bool AwaitingUserAnswer { get; private set; }
         /// <summary>
         /// 一次对话内允许的续跑段数上限。批量任务（多图纸/多文件）经常超出一个对话的容量，
         /// 达到上限后本轮结束并置 <see cref="BudgetExhausted"/>，由界面提示"新建对话继续"，
@@ -93,11 +102,16 @@ namespace CadAI.Core
             _client = new OpenAiCompatibleClient(settings);
             _tools = executor.ToolSchemas();
             _history = new ConversationHistoryStore(settings);
-            // P7 保留策略：每段会话开始时把截图目录压到上限内（清理最旧的）。
+            // P7 保留策略：把截图目录压到上限内（清理最旧的）。
+            // 必须传 Conversations **根目录**而不是当前会话的 CapturesDirectory：
+            // 历史缺陷是此处已在 BeginConversation 之后，取到的是刚建好的空会话目录，
+            // Enforce 永远数出 0 个文件，430 MB 增长从未被抑制。
             // 失败静默——清理绝不能阻断任务。
             try
             {
-                int deleted = CaptureRetentionPolicy.Enforce(AiWorkspace.CapturesDirectory);
+                int deleted;
+                try { deleted = CaptureRetentionPolicy.Enforce(AiWorkspace.ConversationsDirectory); }
+                catch { deleted = 0; }
                 if (deleted > 0) _history.Record("CAPTURES PRUNED", "deleted=" + deleted + " old screenshot(s)", false);
             }
             catch { }
@@ -120,7 +134,11 @@ namespace CadAI.Core
         {
             if (settings == null) return;
             _settings = settings;
+            OpenAiCompatibleClient oldClient = _client;
             _client = new OpenAiCompatibleClient(settings);
+            // 旧 client 的 HttpClient 等非托管资源要释放；正在进行的调用持有自己的
+            // 引用会按旧配置跑完，Dispose 在其完成后执行（HttpClient.Dispose 幂等安全）。
+            try { oldClient?.Dispose(); } catch { }
         }
 
         internal void RestoreHistory(IReadOnlyList<AgentMessage> messages)
@@ -266,6 +284,8 @@ namespace CadAI.Core
 
                     if (string.IsNullOrWhiteSpace(completion.Content))
                         await EnsureFinalAnswerAsync(ui, executedToolCalls, cancellationToken).ConfigureAwait(false);
+                    // 回合以模型正文结束：判定是否在等待用户回答（队列暂停 + 提醒的依据）。
+                    AwaitingUserAnswer = LooksLikeQuestionToUser(completion.Content);
                     return;
                 }
                 if (finalAnswerOnly)
@@ -415,10 +435,27 @@ namespace CadAI.Core
 
         private void ResolveUnexecutedToolCalls(AgentCompletion completion, string reason)
         {
+            ResolveUnexecutedToolCalls(completion, reason, null);
+        }
+
+        /// <summary>
+        /// 为没有执行结果的 tool_call 补写 skipped tool 消息。
+        /// <paramref name="skipFromCallId"/> 非空时（取消路径）跳过**已开始执行**的那个调用
+        /// 之前的部分——但注意取消发生在调用内部时该调用也没有结果，同样需要补写，
+        /// 所以语义是"从指定 callId 开始（含）都补写"。
+        /// </summary>
+        private void ResolveUnexecutedToolCalls(AgentCompletion completion, string reason, string skipFromCallId)
+        {
             if (completion == null || completion.ToolCalls.Count == 0) return;
+            bool skipping = skipFromCallId == null;
             foreach (AgentToolCall call in completion.ToolCalls)
             {
                 string callId = string.IsNullOrWhiteSpace(call.Id) ? NextSyntheticId() : call.Id;
+                if (!skipping)
+                {
+                    if (string.Equals(callId, skipFromCallId, StringComparison.Ordinal)) skipping = true;
+                    else continue;
+                }
                 _messages.Add(new AgentMessage
                 {
                     Role = "tool",
@@ -442,7 +479,6 @@ namespace CadAI.Core
             var summary = new ToolExecutionSummary();
             foreach (AgentToolCall call in completion.ToolCalls)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 string callId = string.IsNullOrWhiteSpace(call.Id) ? NextSyntheticId() : call.Id;
                 string cleanArgs = SanitizeToolArgumentsJson(call.ArgumentsJson);
                 ui.Tool(ToolActivity.Call(callId, call.Name, cleanArgs));
@@ -520,7 +556,17 @@ namespace CadAI.Core
                 }
                 catch (Exception ex)
                 {
-                    if (cancellationToken.IsCancellationRequested) throw new OperationCanceledException(cancellationToken);
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        // 用户取消：**必须**为剩余调用补写 tool 结果再抛出。
+                        // 历史缺陷：直接抛出会留下没有 tool 结果的 tool_call——OpenAI 协议
+                        // 严格网关对这种对话后续每条消息都返回 400，整段对话报废
+                        // （只有"从历史恢复"的路径会修复悬空 tool_call，活对话不修）。
+                        ResolveUnexecutedToolCalls(
+                            completion, "Skipped because the user stopped the task mid-execution.", callId);
+                        SaveHistory();
+                        throw new OperationCanceledException(cancellationToken);
+                    }
                     failed = true;
                     // MCP 服务端把真实原因写在 stderr 上；不带回来时，
                     // 失败的调用在对话里只剩一句没用的概述。
