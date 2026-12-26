@@ -393,7 +393,32 @@ namespace CadAI.Mcp.AutoCAD.Services
                     validator.SetClosestMediaName(settings, paper.X, paper.Y, layout.PlotPaperUnits, false);
                 }
 
-                if (layout.ModelType)
+                // 尊重布局已保存的打印范围：Window 模式必须带着窗口坐标一起还原。
+                // 历史缺陷：Model 布局一律被强制成 Extents，cad_layout_set_plot_config 设置的
+                // 窗口打印区完全失效——每次导出的都是整图，逐框出图无从谈起。
+                bool windowType = layout.PlotType == Autodesk.AutoCAD.DatabaseServices.PlotType.Window;
+                if (windowType)
+                {
+                    try
+                    {
+                        validator.SetPlotWindowArea(settings, new Extents2d(
+                            layout.PlotWindowArea.MinPoint, layout.PlotWindowArea.MaxPoint));
+                        validator.SetPlotType(settings, Autodesk.AutoCAD.DatabaseServices.PlotType.Window);
+                    }
+                    catch
+                    {
+                        try { validator.SetPlotType(settings, Autodesk.AutoCAD.DatabaseServices.PlotType.Window); }
+                        catch { windowType = false; }
+                    }
+                }
+
+                if (windowType)
+                {
+                    validator.SetUseStandardScale(settings, true);
+                    validator.SetStdScaleType(settings, StdScaleType.ScaleToFit);
+                    try { validator.SetPlotCentered(settings, true); } catch { }
+                }
+                else if (layout.ModelType)
                 {
                     validator.SetPlotType(settings, Autodesk.AutoCAD.DatabaseServices.PlotType.Extents);
                     validator.SetUseStandardScale(settings, true);
