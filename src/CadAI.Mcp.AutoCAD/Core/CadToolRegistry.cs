@@ -91,7 +91,9 @@ namespace CadAI.Mcp.AutoCAD.Core
         private static McpExecutionResult Unknown(string name) => new McpExecutionResult
         {
             ToolName = name,
-            Json = "{\"error\":\"Unknown tool: " + name + "\"}",
+            // 必须带 ok:false：批处理步骤判定与上层失败分析都以 ok 字段为准，
+            // 只写 error 会被 cad_batch_execute 当成"成功步骤"（历史缺陷）。
+            Json = "{\"ok\":false,\"error\":\"Unknown tool: " + name + "\"}",
             MutatesDrawing = false
         };
 

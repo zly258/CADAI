@@ -307,7 +307,11 @@ namespace CadAI.Mcp.AutoCAD.Services
                 mt.SetDatabaseDefaults(doc.Database);
                 mt.Location = new Point3d(x, y, z);
                 mt.TextHeight = Math.Max(0.1, height);
-                mt.Contents = text;
+                // MText 的 \ 是控制码前缀（\P=换行、\S=堆叠、\H=字高…）。模型给的是
+                // "用户想要的字面文本"（如 C:\Program Files），不转义的话 \P 会被
+                // 解释成换行，\S/\H/\C 直接改变排版。仅当用户显式要求 MText 格式时
+                // 才应保留控制码——默认写入字面文本。
+                mt.Contents = EscapeMText(text);
                 if (!styleId.IsNull) mt.TextStyleId = styleId;
                 mt.Rotation = rotation;
                 if (!string.IsNullOrWhiteSpace(layer)) mt.Layer = layer;
@@ -579,8 +583,15 @@ namespace CadAI.Mcp.AutoCAD.Services
             if (pts.Count < 2)
                 return new McpExecutionResult { ToolName = "cad_draw_spline", Json = "{\"ok\":false,\"error\":\"Spline requires at least 2 points.\"}" };
 
+            // closed=true：首尾点重合让曲线两端连续；真正的周期化闭合用
+            // Spline(pts, order, isClosedFittingTolerance) 重载不可用（第三参是 double 容差），
+            // 这里保留补点方案，但只有 closed=true 时才把结果报为 closed，避免"没闭合却报闭合"。
+            bool periodClosed = false;
             if (closed && pts.Count >= 3 && pts[0].DistanceTo(pts[pts.Count - 1]) > 1e-6)
+            {
                 pts.Add(pts[0]);
+                periodClosed = true;
+            }
 
             var layerError = ValidateLayer(doc, tr, layer, "cad_draw_spline");
             if (layerError != null) return layerError;
@@ -603,7 +614,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                     ["ok"] = true,
                     ["handle"] = spline.Handle.ToString(),
                     ["points"] = pts.Count,
-                    ["closed"] = closed
+                    // closed 如实反映：只有真的补了首尾重合点才报 true。
+                    ["closed"] = periodClosed
                 }),
                 MutatesDrawing = true
             };
@@ -682,6 +694,23 @@ namespace CadAI.Mcp.AutoCAD.Services
                 catch { }
             }
             return null;
+        }
+
+        /// <summary>
+        /// 把字面文本转成 MText Contents：转义反斜杠（\P/\S/\H/\C 等控制码前缀）与
+        /// 花括号（格式分组），普通换行转 \P。历史缺陷是 Contents = text 原样写入，
+        /// 模型输出 "C:\Program Files" 时 \P 变成换行，用户看到图面文字被无声破坏。
+        /// </summary>
+        internal static string EscapeMText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? string.Empty;
+            return text
+                .Replace("\\", "\\\\")
+                .Replace("{", "\\{")
+                .Replace("}", "\\}")
+                .Replace("\r\n", "\\P")
+                .Replace("\n", "\\P")
+                .Replace("\r", "\\P");
         }
     }
 }

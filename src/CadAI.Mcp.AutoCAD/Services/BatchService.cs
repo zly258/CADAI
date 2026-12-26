@@ -178,14 +178,21 @@ namespace CadAI.Mcp.AutoCAD.Services
                     {
                         if (tr.GetObject(id, OpenMode.ForWrite) is DBText dt && dt.TextString.IndexOf(find, cmp) >= 0)
                         {
-                            if (samples.Count < 5) samples.Add(new Dictionary<string, object> { ["handle"] = dt.Handle.ToString(), ["from"] = dt.TextString, ["to"] = dt.TextString.Replace(find, replace) });
-                            dt.TextString = dt.TextString.Replace(find, replace);
+                            // 匹配与替换的大小写语义必须一致：历史缺陷是匹配用
+                            // OrdinalIgnoreCase、替换用大小写敏感的 string.Replace——
+                            // 找得到 ABC 里的 abc 却替换不动，仍创建 .bak、重存 DWG、报 saved:true。
+                            string next = ReplaceCaseAware(dt.TextString, find, replace, caseSensitive);
+                            if (samples.Count < 5) samples.Add(new Dictionary<string, object> { ["handle"] = dt.Handle.ToString(), ["from"] = dt.TextString, ["to"] = next });
+                            dt.TextString = next;
                             replaced++;
                         }
-                        else if (tr.GetObject(id, OpenMode.ForWrite) is MText mt && mt.Contents.IndexOf(find, cmp) >= 0)
+                        else if (tr.GetObject(id, OpenMode.ForWrite) is MText mt && mt.Text.IndexOf(find, cmp) >= 0)
                         {
-                            if (samples.Count < 5) samples.Add(new Dictionary<string, object> { ["handle"] = mt.Handle.ToString(), ["from"] = mt.Contents, ["to"] = mt.Contents.Replace(find, replace) });
-                            mt.Contents = mt.Contents.Replace(find, replace);
+                            // MText 同样按可见文本匹配/替换；写回 Contents 前转义，
+                            // 防止替换文本里的 \ 等字符被解释成 MText 控制码。
+                            string nextVisible = ReplaceCaseAware(mt.Text, find, replace, caseSensitive);
+                            if (samples.Count < 5) samples.Add(new Dictionary<string, object> { ["handle"] = mt.Handle.ToString(), ["from"] = mt.Text, ["to"] = nextVisible });
+                            mt.Contents = EscapeMTextContents(nextVisible);
                             replaced++;
                         }
                     }
@@ -443,6 +450,44 @@ namespace CadAI.Mcp.AutoCAD.Services
             string bak = filePath + ".bak";
             File.Copy(filePath, bak, true);
             return bak;
+        }
+
+        /// <summary>
+        /// 大小写语义一致的文本替换：匹配用什么比较规则，替换就用同一规则。
+        /// string.Replace 永远大小写敏感，与 IndexOf(OrdinalIgnoreCase) 混用会造成
+        /// "匹配到却替换不掉、仍报 saved:true"的假成功。
+        /// </summary>
+        private static string ReplaceCaseAware(string source, string find, string replace, bool caseSensitive)
+        {
+            var builder = new System.Text.StringBuilder();
+            StringComparison cmp = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            int start = 0;
+            while (true)
+            {
+                int hit = source.IndexOf(find, start, cmp);
+                if (hit < 0)
+                {
+                    builder.Append(source, start, source.Length - start);
+                    break;
+                }
+                builder.Append(source, start, hit - start);
+                builder.Append(replace);
+                start = hit + find.Length;
+            }
+            return builder.ToString();
+        }
+
+        /// <summary>字面文本 → MText Contents 的转义（与 TextService.EscapeMTextLiteral 同语义）。</summary>
+        private static string EscapeMTextContents(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? string.Empty;
+            return text
+                .Replace("\\", "\\\\")
+                .Replace("{", "\\{")
+                .Replace("}", "\\}")
+                .Replace("\r\n", "\\P")
+                .Replace("\n", "\\P")
+                .Replace("\r", "\\P");
         }
 
         private static string SafeName(BlockReference br)

@@ -172,6 +172,17 @@ namespace CadAI.Mcp.AutoCAD.Services
                     var lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
                     if (!lt.Has(name)) missing.Add(name);
                 }
+                // 防呆：请求的图层全部不存在时不做任何改动。历史缺陷是此时走
+                // keep.Count==0 同款的"全部打开"分支——实际效果是用户图层状态被
+                // 整体重置、图面全部显示，还报 ok:true。全部拼错应该如实报错。
+                if (missing.Count == keep.Count)
+                    return new McpExecutionResult
+                    {
+                        ToolName = "cad_layer_isolate",
+                        Json = "{\"ok\":false,\"error\":\"请求的图层全部不存在：" + CadJson.Serialize(missing)
+                            + "。未改动任何图层状态。\"}",
+                        MutatesDrawing = false
+                    };
             }
 
             int affected = 0;
@@ -259,7 +270,10 @@ namespace CadAI.Mcp.AutoCAD.Services
             var db = doc.Database;
             var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
 
-            if (!bt.Has(blockName))
+            // imported 必须在插入前判定：历史缺陷是在 insert 之后取 !bt.Has(blockName)，
+            // 那时定义已经插进来了，永远报 false。
+            bool needsImport = !bt.Has(blockName);
+            if (needsImport)
             {
                 // 先读外部文件的定义（源库只读，随后插到当前库）
                 using (var source = new Database(false, true))
@@ -284,7 +298,7 @@ namespace CadAI.Mcp.AutoCAD.Services
                 ["ok"] = true,
                 ["handle"] = id.Handle.ToString(),
                 ["blockName"] = blockName,
-                ["imported"] = !bt.Has(blockName)
+                ["imported"] = needsImport
             };
             return new McpExecutionResult { ToolName = "cad_block_insert", Json = CadJson.Serialize(data), MutatesDrawing = true };
         }

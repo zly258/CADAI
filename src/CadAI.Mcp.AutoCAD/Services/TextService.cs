@@ -76,7 +76,13 @@ namespace CadAI.Mcp.AutoCAD.Services
             Regex rx = null;
             if (isRegex)
             {
-                try { rx = new Regex(pattern, RegexOptions.IgnoreCase); }
+                try
+                {
+                    // 带 1 秒超时 + 不回溯到失控：该工具跑在 AutoCAD UI 线程上，
+                    // 一个灾难性回溯 pattern（如 (a+)+$）对全图每条文字执行会把
+                    // 整个 AutoCAD 冻结死。超时后如实报错，不吞。
+                    rx = new Regex(pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+                }
                 catch (Exception ex) { return new McpExecutionResult { ToolName = "cad_text_search", Json = "{\"ok\":false,\"error\":\"Invalid regex: " + ex.Message.Replace("\"", "'") + "\"}" }; }
             }
 
@@ -114,7 +120,12 @@ namespace CadAI.Mcp.AutoCAD.Services
                     && !(pos.X >= minX && pos.X <= maxX && pos.Y >= minY && pos.Y <= maxY))
                     continue;
 
-                bool isHit = isRegex ? rx.IsMatch(textVal) : (textVal.IndexOf(pattern, StringComparison.OrdinalIgnoreCase) >= 0);
+                bool isHit;
+                try { isHit = isRegex ? rx.IsMatch(textVal) : (textVal.IndexOf(pattern, StringComparison.OrdinalIgnoreCase) >= 0); }
+                catch (RegexMatchTimeoutException)
+                {
+                    return new McpExecutionResult { ToolName = "cad_text_search", Json = "{\"ok\":false,\"error\":\"正则执行超时（>1s），pattern 可能存在灾难性回溯。请简化表达式。\"}" };
+                }
                 if (isHit)
                 {
                     matches.Add(new Dictionary<string, object>
@@ -163,7 +174,9 @@ namespace CadAI.Mcp.AutoCAD.Services
             else if (ent is MText mt)
             {
                 oldText = mt.Text;
-                mt.Contents = newText;
+                // 新文本按字面写入并转义：调用者传的是"想要的可见文字"，
+                // 不转义会让路径里的 \P 变换行、\S/\H 破坏排版。
+                mt.Contents = EscapeMTextLiteral(newText);
             }
             else
             {
@@ -206,16 +219,21 @@ namespace CadAI.Mcp.AutoCAD.Services
                     if (dt.TextString != null && dt.TextString.IndexOf(find, comp) >= 0)
                     {
                         dt.UpgradeOpen();
-                        dt.TextString = Regex.Replace(dt.TextString, Regex.Escape(find), replace, matchCase ? RegexOptions.None : RegexOptions.IgnoreCase);
+                        dt.TextString = ReplaceTextLiteral(dt.TextString, find, replace, matchCase);
                         replacedCount++;
                     }
                 }
                 else if (ent is MText mt)
                 {
-                    if (mt.Contents != null && mt.Contents.IndexOf(find, comp) >= 0)
+                    // MText 匹配基于**可见文本**（Text 属性），不是原始 Contents：
+                    // 用户看到/输入的是渲染后的文字，对原始格式串匹配会命中 \Sxxx; 之类
+                    // 控制码片段，替换后把排版破坏掉。
+                    string visible = mt.Text;
+                    if (!string.IsNullOrEmpty(visible) && visible.IndexOf(find, comp) >= 0)
                     {
                         mt.UpgradeOpen();
-                        mt.Contents = Regex.Replace(mt.Contents, Regex.Escape(find), replace, matchCase ? RegexOptions.None : RegexOptions.IgnoreCase);
+                        string replacedVisible = ReplaceTextLiteral(visible, find, replace, matchCase);
+                        mt.Contents = EscapeMTextLiteral(replacedVisible);
                         replacedCount++;
                     }
                 }
@@ -227,6 +245,46 @@ namespace CadAI.Mcp.AutoCAD.Services
                 Json = "{\"ok\":true,\"replacedCount\":" + replacedCount + "}",
                 MutatesDrawing = replacedCount > 0
             };
+        }
+
+        /// <summary>
+        /// 字面文本替换：大小写语义与匹配判定一致，且替换串不做正则替换语义展开
+        /// （$&、${name} 等按字面写入——模型给的替换文本是"用户想要的字"，不是替换模式）。
+        /// </summary>
+        private static string ReplaceTextLiteral(string source, string find, string replace, bool matchCase)
+        {
+            var builder = new System.Text.StringBuilder();
+            int start = 0;
+            while (true)
+            {
+                int hit = source.IndexOf(find, start, matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+                if (hit < 0)
+                {
+                    builder.Append(source, start, source.Length - start);
+                    break;
+                }
+                builder.Append(source, start, hit - start);
+                builder.Append(replace);
+                start = hit + find.Length;
+            }
+            return builder.ToString();
+        }
+
+        /// <summary>
+        /// 把字面文本转成 MText Contents：转义反斜杠与花括号，普通换行转 \P。
+        /// 与 GeometryService.EscapeMText 语义相同；两份实现是因为两个服务
+        /// 不共享静态工具类（历史结构如此），词表如有改动须同步。
+        /// </summary>
+        private static string EscapeMTextLiteral(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? string.Empty;
+            return text
+                .Replace("\\", "\\\\")
+                .Replace("{", "\\{")
+                .Replace("}", "\\}")
+                .Replace("\r\n", "\\P")
+                .Replace("\n", "\\P")
+                .Replace("\r", "\\P");
         }
 
         private static McpExecutionResult HandleMergeToMText(string argsJson, Document doc, Transaction tr)

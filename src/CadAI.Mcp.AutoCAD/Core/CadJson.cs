@@ -52,7 +52,12 @@ namespace CadAI.Mcp.AutoCAD.Core
         {
             if (dict != null && dict.TryGetValue(key, out var val) && val != null)
             {
-                if (double.TryParse(Convert.ToString(val), out var d)) return d;
+                // NaN/Infinity 一律拒收：模型可能输出 NaN/Infinity 字面量，
+                // 双精度解析会一路穿透到 AppendEntity，把非有限坐标写进 DWG。
+                if (double.TryParse(Convert.ToString(val), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var d)
+                    && !double.IsNaN(d) && !double.IsInfinity(d))
+                    return d;
             }
             return defaultValue;
         }

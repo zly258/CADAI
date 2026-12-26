@@ -98,7 +98,7 @@ namespace CadAI.Mcp.AutoCAD.Services
                 }
                 else
                 {
-                    string validationError = ValidateSavePath(ref targetPath);
+                    string validationError = ValidateSavePath(ref targetPath, CadJson.GetBool(args, "overwrite", false));
                     if (validationError != null)
                         return SaveFailure(validationError, "invalid_path");
 
@@ -123,7 +123,7 @@ namespace CadAI.Mcp.AutoCAD.Services
         /// `..\..\`、盘符根、系统目录都会原样交给 AutoCAD。
         /// 返回 null 表示通过；通过时 targetPath 已归一化并补齐 .dwg。
         /// </summary>
-        private static string ValidateSavePath(ref string targetPath)
+        private static string ValidateSavePath(ref string targetPath, bool overwrite)
         {
             try
             {
@@ -157,6 +157,14 @@ namespace CadAI.Mcp.AutoCAD.Services
 
                 if (IsSystemDirectory(directory))
                     return "Refusing to save into a system directory: " + directory;
+
+                // 目标已存在时必须带 overwrite=true 才允许覆盖：路径写错会静默替换
+                // 另一张正在用的图纸——历史缺陷是 File.Exists 完全不查，SaveAs 直接覆盖。
+                if (File.Exists(targetPath) && !overwrite)
+                {
+                    return "Target file already exists: " + targetPath
+                        + " . Pass overwrite=true to replace it explicitly.";
+                }
 
                 return null;
             }

@@ -89,6 +89,10 @@ namespace CadAI.Mcp.AutoCAD.Services
         {
             var p = CadJson.Deserialize(argsJson);
             string path = ResolveInputPath(CadJson.GetString(p, "file_path", CadJson.GetString(p, "filePath")));
+            if (string.IsNullOrWhiteSpace(path))
+                return PathDenied("cad_excel_list_sheets", null);
+            if (string.IsNullOrWhiteSpace(path))
+                return PathDenied("cad_excel_read_sheet", null);
             string sheetName = CadJson.GetString(p, "sheet_name", CadJson.GetString(p, "sheetName"));
             string range = CadJson.GetString(p, "range");
             int maxRows = CadJson.GetInt(p, "max_rows", CadJson.GetInt(p, "maxRows", 200));
@@ -110,6 +114,10 @@ namespace CadAI.Mcp.AutoCAD.Services
         {
             var p = CadJson.Deserialize(argsJson);
             string path = ResolveInputPath(CadJson.GetString(p, "file_path", CadJson.GetString(p, "filePath")));
+            if (string.IsNullOrWhiteSpace(path))
+                return PathDenied("cad_excel_list_sheets", null);
+            if (string.IsNullOrWhiteSpace(path))
+                return PathDenied("cad_excel_read_sheet", null);
             var list = ExcelDocumentService.ListSheets(path);
             var data = new Dictionary<string, object>
             {
@@ -128,6 +136,10 @@ namespace CadAI.Mcp.AutoCAD.Services
         {
             var p = CadJson.Deserialize(argsJson);
             string outPath = ResolveOutputPath(CadJson.GetString(p, "file_path", CadJson.GetString(p, "filePath")));
+            if (string.IsNullOrWhiteSpace(outPath))
+                return PathDenied("cad_excel_export_table", null);
+            if (string.IsNullOrWhiteSpace(outPath))
+                return PathDenied("cad_excel_write_data", null);
             string sheetName = CadJson.GetString(p, "sheet_name", CadJson.GetString(p, "sheetName", "Sheet1"));
             bool overwrite = CadJson.GetBool(p, "overwrite", true);
 
@@ -148,6 +160,10 @@ namespace CadAI.Mcp.AutoCAD.Services
         {
             var p = CadJson.Deserialize(argsJson);
             string outPath = ResolveOutputPath(CadJson.GetString(p, "file_path", CadJson.GetString(p, "filePath")));
+            if (string.IsNullOrWhiteSpace(outPath))
+                return PathDenied("cad_excel_export_table", null);
+            if (string.IsNullOrWhiteSpace(outPath))
+                return PathDenied("cad_excel_write_data", null);
             string docName = null;
             try { docName = Application.DocumentManager?.MdiActiveDocument?.Name; } catch { }
             string defaultTitle = !string.IsNullOrEmpty(docName) ? Path.GetFileNameWithoutExtension(docName) : "CAD表格";
@@ -173,6 +189,8 @@ namespace CadAI.Mcp.AutoCAD.Services
         {
             var p = CadJson.Deserialize(argsJson);
             string path = ResolveInputPath(CadJson.GetString(p, "file_path", CadJson.GetString(p, "filePath")));
+            if (string.IsNullOrWhiteSpace(path))
+                return PathDenied("cad_pdf_read_text", null);
             int startPage = CadJson.GetInt(p, "start_page", CadJson.GetInt(p, "startPage", 1));
             int endPage = CadJson.GetInt(p, "end_page", CadJson.GetInt(p, "endPage", -1));
             int maxChars = CadJson.GetInt(p, "max_chars", CadJson.GetInt(p, "maxChars", 20000));
@@ -193,6 +211,8 @@ namespace CadAI.Mcp.AutoCAD.Services
         {
             var p = CadJson.Deserialize(argsJson);
             string path = ResolveInputPath(CadJson.GetString(p, "file_path", CadJson.GetString(p, "filePath")));
+            if (string.IsNullOrWhiteSpace(path))
+                return PathDenied("cad_pdf_get_info", null);
             var info = PdfDocumentService.GetInfo(path);
             var data = new Dictionary<string, object>
             {
@@ -220,6 +240,8 @@ namespace CadAI.Mcp.AutoCAD.Services
             }
 
             string outPath = ResolveOutputPath(CadJson.GetString(p, "output_file", CadJson.GetString(p, "outputFile")));
+            if (string.IsNullOrWhiteSpace(outPath))
+                return PathDenied("cad_pdf_merge", null);
             string written = PdfDocumentService.Merge(inputs, outPath);
 
             var data = new Dictionary<string, object>
@@ -235,9 +257,13 @@ namespace CadAI.Mcp.AutoCAD.Services
         {
             var p = CadJson.Deserialize(argsJson);
             string path = ResolveInputPath(CadJson.GetString(p, "file_path", CadJson.GetString(p, "filePath")));
+            if (string.IsNullOrWhiteSpace(path))
+                return PathDenied("cad_pdf_split", null);
             int fromPage = CadJson.GetInt(p, "from_page", CadJson.GetInt(p, "fromPage", 1));
             int toPage = CadJson.GetInt(p, "to_page", CadJson.GetInt(p, "toPage", 1));
             string outPath = ResolveOutputPath(CadJson.GetString(p, "output_file", CadJson.GetString(p, "outputFile")));
+            if (string.IsNullOrWhiteSpace(outPath))
+                return PathDenied("cad_pdf_split", null);
 
             string written = PdfDocumentService.Split(path, fromPage, toPage, outPath);
             var data = new Dictionary<string, object>
@@ -254,32 +280,93 @@ namespace CadAI.Mcp.AutoCAD.Services
 
         #region 辅助解析
 
+        /// <summary>
+        /// 工具可访问的根目录集合：会话目录、工作区根目录、导出目录。
+        /// 历史缺陷：ResolveInput/OutputPath 直接接受任意绝对路径与含 .. 的相对路径，
+        /// Office/PDF 工具因此可以读写磁盘上任何文件。现在统一收敛到工作区白名单内。
+        /// </summary>
+        private static readonly string[] AllowedRoots;
+
+        static OfficeDocumentService()
+        {
+            try
+            {
+                AllowedRoots = new[]
+                {
+                    CadEngineHost.RootDirectory,
+                    CadEngineHost.CurrentConversationDirectory,
+                    CadEngineHost.ExportsDirectory
+                };
+            }
+            catch
+            {
+                AllowedRoots = Array.Empty<string>();
+            }
+        }
+
+        /// <summary>解析后的路径是否落在允许的根目录内（拒绝 .. 逃逸与任意绝对路径）。</summary>
+        private static bool IsWithinAllowedRoots(string fullPath)
+        {
+            if (AllowedRoots.Length == 0) return true; // 根目录解析失败时不做拦截，避免整条链路瘫痪
+            try
+            {
+                string normalized = Path.GetFullPath(fullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    + Path.DirectorySeparatorChar;
+                foreach (string root in AllowedRoots)
+                {
+                    if (string.IsNullOrWhiteSpace(root)) continue;
+                    string rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        + Path.DirectorySeparatorChar;
+                    if (normalized.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private static string ResolveInputPath(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            if (Path.IsPathRooted(raw)) return raw;
+            if (Path.IsPathRooted(raw))
+            {
+                // 绝对路径只在工作区白名单内放行（用户拖入工作区的文件经此确认）。
+                return IsWithinAllowedRoots(raw) ? raw : string.Empty;
+            }
 
             // 优先查找会话目录，其次工作区根目录
             string inConv = Path.Combine(CadEngineHost.CurrentConversationDirectory, raw);
-            if (File.Exists(inConv)) return inConv;
+            if (File.Exists(inConv) && IsWithinAllowedRoots(inConv)) return inConv;
 
             string inRoot = Path.Combine(CadEngineHost.RootDirectory, raw);
-            if (File.Exists(inRoot)) return inRoot;
+            if (File.Exists(inRoot) && IsWithinAllowedRoots(inRoot)) return inRoot;
 
-            return inConv;
+            return IsWithinAllowedRoots(inConv) ? inConv : string.Empty;
         }
 
         private static string ResolveOutputPath(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw))
                 return Path.Combine(CadEngineHost.ExportsDirectory, "output_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".dat");
-            if (Path.IsPathRooted(raw)) return raw;
+            if (Path.IsPathRooted(raw))
+                return IsWithinAllowedRoots(raw) ? raw : string.Empty;
 
-            // 相对路径统一落入 Exports\
+            // 相对路径统一落入 Exports\（Path.Combine 天然拒绝 .. 已由下面的白名单检查兜底）
             string outDir = CadEngineHost.ExportsDirectory;
             if (!Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
-            return Path.Combine(outDir, raw);
+            string combined = Path.Combine(outDir, raw);
+            return IsWithinAllowedRoots(combined) ? combined : string.Empty;
         }
+
+        /// <summary>路径被拒绝时的统一失败结果（空串 = 解析失败）。</summary>
+        private static McpExecutionResult PathDenied(string toolName, string raw)
+            => new McpExecutionResult
+            {
+                ToolName = toolName,
+                Json = "{\"ok\":false,\"error\":\"文件路径被拒绝：" + (raw ?? string.Empty)
+                    .Replace("\\", "/").Replace("\"", "'")
+                    + " 只允许访问工作区目录内的文件。\"}",
+                MutatesDrawing = false
+            };
 
         private static List<List<string>> Parse2DStringList(object raw)
         {
