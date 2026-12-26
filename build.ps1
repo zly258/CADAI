@@ -4,12 +4,19 @@ param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
 
-    [switch]$NoDeploy,
+    # 部署（含删除插件目录与注册表键）改为显式开启：
+    # 历史教训——默认部署会对 Program Files 下的四个插件根目录做递归删除、
+    # 还会清注册表缓存键，等于"跑一次构建就动系统"。现在 -Deploy 才执行，
+    # -Clean 保留原有行为（只清仓库内 bin/.build/dist）。
+    [switch]$Deploy,
+    [switch]$NoDeploy,   # 兼容旧用法；-Deploy 的反面，与默认相同
     [switch]$PerUser,
     [switch]$Clean,
     [switch]$NoTests,
     [switch]$Publish
 )
+
+$shouldDeploy = $Deploy -and -not $NoDeploy
 
 $ErrorActionPreference = "Stop"
 
@@ -86,21 +93,26 @@ if (-not $NoTests) {
 }
 
 # 6. 自动部署 CADAI.bundle 到本机受 SECURELOAD=1 信任的系统级 AutoCAD 插件目录（参考 SteelStructureSuite）
-if (-not $NoDeploy) {
+# 显式 -Deploy 才执行；部署包含对其他插件根目录同名 bundle 的递归删除与注册表键清理，
+# 这些是系统级变更，不应由一次普通构建默认触发。
+if ($shouldDeploy) {
     Write-Step "Deploying CADAI.bundle to AutoCAD ApplicationPlugins"
+    Write-Host "==> 将删除以下位置的重复 bundle（如存在）：" -ForegroundColor Yellow
     $targetBundleName = "CADAI.bundle"
     $installRootSystem = "$env:ProgramFiles\Autodesk\ApplicationPlugins"
     $bundleSystem  = Join-Path $installRootSystem $targetBundleName
     $bundlePerUser = "$env:APPDATA\Autodesk\ApplicationPlugins\$targetBundleName"
     $targetBundle  = if ($PerUser) { $bundlePerUser } else { $bundleSystem }
-
-    # 清理其它插件根目录下的同名 CADAI.bundle，防止多路径双加载
     $allPluginRoots = @(
         "$env:ProgramFiles\Autodesk\ApplicationPlugins",
         "${env:ProgramFiles(x86)}\Autodesk\ApplicationPlugins",
         "$env:ProgramData\Autodesk\ApplicationPlugins",
         "$env:APPDATA\Autodesk\ApplicationPlugins"
     )
+    foreach ($pr in $allPluginRoots) {
+        $other = Join-Path $pr $targetBundleName
+        if (Test-Path -LiteralPath $other) { Write-Host "    $other" -ForegroundColor Yellow }
+    }
     foreach ($pr in $allPluginRoots) {
         $other = Join-Path $pr $targetBundleName
         if ($other -ne $targetBundle -and (Test-Path -LiteralPath $other)) {
