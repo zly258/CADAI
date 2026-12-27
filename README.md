@@ -1,5 +1,5 @@
 <h1 align="center">CADAI</h1>
-<p align="center"><b>Autodesk AutoCAD 内的开源 AI 绘图与 DWG 自动化助手</b></p>
+<p align="center"><b>用自然语言处理 AutoCAD DWG：查图、文字批改、字体修复、几何绘制、标注、布局导出及 Excel/PDF 协作，带事务保护。</b></p>
 <p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a></p>
 <p align="center">
   <a href="https://github.com/zly258/CADAI/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64-176c82?style=for-the-badge" alt="Download for Windows"></a>

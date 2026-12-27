@@ -1,5 +1,5 @@
 <h1 align="center">CADAI</h1>
-<p align="center"><b>Open-source AI assistant and DWG automation for Autodesk AutoCAD</b></p>
+<p align="center"><b>Automate everyday AutoCAD drawing work with natural language: inspect DWGs, fix fonts, edit text in batches, draw and annotate geometry, export layouts and work with Excel/PDF using transaction-protected tools.</b></p>
 <p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a></p>
 <p align="center">
   <a href="https://github.com/zly258/CADAI/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64-176c82?style=for-the-badge" alt="Download for Windows"></a>
