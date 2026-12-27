@@ -1,26 +1,43 @@
 <h1 align="center">CADAI</h1>
-
-<p align="center">Open-source AI chat assistant, modal dialog watchdog, and in-process MCP toolset for Autodesk AutoCAD (2019-2026).</p>
-
+<p align="center"><b>Open-source AI assistant and DWG automation for Autodesk AutoCAD</b></p>
+<p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a></p>
 <p align="center">
-  <a href="./README.md">简体中文</a> | <a href="./README.en.md">English</a>
+  <a href="https://github.com/zly258/CADAI/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64-176c82?style=for-the-badge" alt="Download for Windows"></a>
+  <img src="https://img.shields.io/badge/AutoCAD-2019--2026-546b85?style=for-the-badge" alt="AutoCAD 2019-2026">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/zly258/CADAI/releases/latest"><img src="https://img.shields.io/github/v/release/zly258/CADAI?style=flat-square&color=F59E0B&label=Release" alt="Latest Release"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-22C55E?style=flat-square" alt="License: GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/AutoCAD-2019--2026-0696D7?style=flat-square" alt="AutoCAD 2019-2026">
-  <img src="https://img.shields.io/badge/.NET-4.8%20%7C%208.0-512BD4?style=flat-square" alt=".NET 4.8 / 8.0">
-  <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square" alt="Windows x64">
-</p>
+![CADAI actual chat and model settings interface](./docs/images/social-preview.png)
 
-CADAI embeds an AI chat workbench directly inside Autodesk AutoCAD. Use natural language to audit the current DWG, fix missing fonts, batch-edit text, align paragraphs, draw and dimension geometry, read/write Excel/PDF and export layouts to PDF. Every modification is wrapped in document locks and transactions within a single undo group — one `Ctrl+Z` reverts the entire turn.
+Tired of manually auditing DWG files, fixing missing fonts, editing text, creating dimensions or plotting layouts? CADAI puts a chat workbench and in-process drawing tools inside AutoCAD, so you can inspect and modify the active drawing using natural-language instructions and deterministic CAD queries.
+
+**For:** engineers, CAD users and AutoCAD developers on Windows with AutoCAD 2019–2026. Configure local Ollama or an OpenAI-compatible model endpoint. The plugin is open source; paid model providers may charge separately.
+
+## Example tasks
+
+These are proposed prompts, not fabricated execution results.
+
+| Workflow | Example prompt |
+|---|---|
+| Inspect drawings | Audit the current DWG, count entities by layer and list missing fonts. |
+| Text and blocks | Replace DN100 with DN150 in a selected region; preserve text height and show matched objects first. |
+| Geometry and dimensions | Draw the outline using the supplied coordinates, then add a horizontal dimension. |
+| Layout and delivery | Inspect the selected layout's plot settings and export a PDF. |
+| Batch processing | Check drawings in a specified folder, make a plan first, and report failed files. |
+
+Use CADAI on a drawing copy while learning. Drawing modifications use document locks, transactions and undo workflows; saved files or external PDF output cannot necessarily be reversed by CAD undo. Whether data stays on your computer depends on the configured model endpoint.
+
+## Start in 3 steps
+
+1. [Download the Windows installer](https://github.com/zly258/CADAI/releases/latest), close AutoCAD and install.
+2. Launch AutoCAD, run `CADCHATCFG`, configure a model and test the connection.
+3. Run `CADCHAT`. Start with a read-only drawing inspection before requesting edits or exports.
 
 ## Interface
 
 | CAD AI Chat | Settings (model / runtime / voice / modal guard) |
 |---|---|
-| ![CADAI chat](./docs/images/chat-zh.png) | ![CADAI settings](./docs/images/settings-zh.png) |
+| ![CADAI chat](./docs/images/chat-en.png) | ![CADAI settings](./docs/images/settings-en.png) |
 
 ## Highlights
 
@@ -73,13 +90,6 @@ pwsh -ExecutionPolicy Bypass -File .\build.ps1 -NoDeploy  # build & test only
 **Downloads**: [GitHub Releases](https://github.com/zly258/CADAI/releases/latest) (primary) | [Baidu Netdisk (code `dnwm`)](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) | [Gitee mirror](https://gitee.com/zhangly258/CADAI)
 
 **Requirements**: Windows 10/11 x64; Autodesk AutoCAD 2019-2026.
-
-## Quick Start
-
-1. Start AutoCAD (2019-2026); the **CADAI** Ribbon tab loads automatically.
-2. Open **Settings** (`CADCHATCFG`), enter an OpenAI-compatible API URL and optional key, fetch and select a model, then save.
-3. Open **CAD AI Chat** (`CADCHAT`) and give natural-language instructions, e.g. "audit the current drawing and count entities per layer".
-4. Press `Ctrl+Z` in AutoCAD to undo the entire turn if needed.
 
 ## Common Commands
 

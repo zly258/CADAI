@@ -1,20 +1,37 @@
 <h1 align="center">CADAI</h1>
-
-<p align="center">面向 Autodesk AutoCAD（2019-2026）的开源 AI 智能对话助手、弹窗看门狗与进程内 MCP 工具套件。</p>
-
+<p align="center"><b>Autodesk AutoCAD 内的开源 AI 绘图与 DWG 自动化助手</b></p>
+<p align="center"><a href="./README.md">简体中文</a> · <a href="./README.en.md">English</a></p>
 <p align="center">
-  <a href="./README.md">简体中文</a> | <a href="./README.en.md">English</a>
+  <a href="https://github.com/zly258/CADAI/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64-176c82?style=for-the-badge" alt="Download for Windows"></a>
+  <img src="https://img.shields.io/badge/AutoCAD-2019--2026-546b85?style=for-the-badge" alt="AutoCAD 2019-2026">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/zly258/CADAI/releases/latest"><img src="https://img.shields.io/github/v/release/zly258/CADAI?style=flat-square&color=F59E0B&label=Release" alt="Latest Release"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-22C55E?style=flat-square" alt="License: GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/AutoCAD-2019--2026-0696D7?style=flat-square" alt="AutoCAD 2019-2026">
-  <img src="https://img.shields.io/badge/.NET-4.8%20%7C%208.0-512BD4?style=flat-square" alt=".NET 4.8 / 8.0">
-  <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square" alt="Windows x64">
-</p>
+![CADAI actual chat and model settings interface](./docs/images/social-preview.png)
 
-CADAI 将 AI 对话工作台直接嵌入 Autodesk AutoCAD。用户可以用自然语言完成当前 DWG 的查图体检、缺失字体修复、文字批量修改、段落排版对齐、几何绘制与标注、Excel/PDF 读写以及布局导出 PDF。所有改图操作均带文档锁与事务保护，并在同一撤销组内执行，按一次 `Ctrl+Z` 即可还原整轮修改。
+在 AutoCAD 中反复检查图层、修复缺失字体、批量修改文字、绘制标注和出 PDF？CADAI 在 AutoCAD 内提供 AI 对话和进程内 DWG 工具。你可以使用自然语言选择、查询与修改当前图纸，并检查修改结果。
+
+**适用对象**：使用 AutoCAD 2019–2026 的工程设计人员、CAD 二次开发人员；可配置本地 Ollama 或 OpenAI 兼容模型服务。插件免费开源，所选商业模型服务可能另有费用。
+
+## 可以让它做什么
+
+以下是可尝试的指令示例，不是虚构的运行结果：
+
+| 场景 | 示例指令 |
+|---|---|
+| 查图与体检 | 检查当前 DWG，按图层统计实体数量并列出缺失字体。 |
+| 文字和图块 | 将指定范围的 DN100 修改为 DN150，保留原文字高度和排版，修改前先列出对象。 |
+| 几何与标注 | 根据指定坐标绘制轮廓并添加水平尺寸；先确认选择及单位。 |
+| 布局和出图 | 检查选定布局的打印设置，导出 PDF。 |
+| 批量自动化 | 对明确的文件目录执行指定检查或导出，先生成计划并记录失败项。 |
+
+只需打开当前图纸，配置可用模型，运行 `CADCHAT`。修改图纸前建议从副本测试；CADAI 的 DWG 修改使用文档锁、事务及撤销机制，文件保存或对外输出不是简单的 CAD 撤销操作。模型接口配置决定数据是否在本地处理。
+
+## 三步开始
+
+1. [下载安装程序](https://github.com/zly258/CADAI/releases/latest)，关闭 AutoCAD 后安装。
+2. 启动 AutoCAD，运行 `CADCHATCFG` 配置模型并测试连接。
+3. 运行 `CADCHAT`，先尝试只读检查，再执行明确的修改或输出。
 
 ## 界面预览
 
@@ -73,13 +90,6 @@ pwsh -ExecutionPolicy Bypass -File .\build.ps1 -NoDeploy  # 仅构建与测试
 **下载渠道**：[GitHub Releases](https://github.com/zly258/CADAI/releases/latest)（主）｜ [百度网盘（提取码 `dnwm`）](https://pan.baidu.com/s/1iJSH0z4QNAA484NPdoNZqA?pwd=dnwm) ｜ [Gitee 镜像](https://gitee.com/zhangly258/CADAI)
 
 **环境要求**：Windows 10/11 x64；Autodesk AutoCAD 2019-2026。
-
-## 快速开始
-
-1. 启动 AutoCAD（2019-2026），顶部 Ribbon 自动加载 **CADAI** 页签。
-2. 点击 **设置**（`CADCHATCFG`），填写 OpenAI 兼容 API 地址与可选密钥，获取并选择模型后保存。
-3. 点击 **CAD 智能对话**（`CADCHAT`）打开对话窗口，用自然语言下达指令，例如「检查当前图纸问题并统计各图层实体数量」。
-4. 修改不满意时，在 AutoCAD 中按一次 `Ctrl+Z` 撤回整轮修改。
 
 ## 常用命令
 
