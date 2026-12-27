@@ -7,7 +7,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0"></a>
 </p>
 
-![CADAI actual chat and model settings interface](./docs/images/social-preview.png)
+![CADAI 实际对话与模型设置界面](./docs/images/social-preview-zh.png)
 
 在 AutoCAD 中反复检查图层、修复缺失字体、批量修改文字、绘制标注和出 PDF？CADAI 在 AutoCAD 内提供 AI 对话和进程内 DWG 工具。你可以使用自然语言选择、查询与修改当前图纸，并检查修改结果。
 
