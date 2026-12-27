@@ -7,7 +7,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-60717f?style=for-the-badge" alt="GPL-3.0"></a>
 </p>
 
-![CADAI actual chat and model settings interface](./docs/images/social-preview-en.png)
+<p align="center"><a href="./docs/images/social-preview-en.png"><img src="./docs/images/social-preview-en.png" width="820" alt="CADAI actual chat and model settings interface"></a></p>
 
 Tired of manually auditing DWG files, fixing missing fonts, editing text, creating dimensions or plotting layouts? CADAI puts a chat workbench and in-process drawing tools inside AutoCAD, so you can inspect and modify the active drawing using natural-language instructions and deterministic CAD queries.
 
@@ -37,7 +37,7 @@ Use CADAI on a drawing copy while learning. Drawing modifications use document l
 
 | CAD AI Chat | Settings (model / runtime / voice / modal guard) |
 |---|---|
-| ![CADAI chat](./docs/images/chat-en.png) | ![CADAI settings](./docs/images/settings-en.png) |
+| [<img src="./docs/images/readme-preview/chat-en.png" width="340" alt="CADAI chat">](./docs/images/chat-en.png) | [<img src="./docs/images/readme-preview/settings-en.png" width="340" alt="CADAI settings">](./docs/images/settings-en.png) |
 
 ## Highlights
 
