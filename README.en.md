@@ -53,18 +53,15 @@ Use CADAI on a drawing copy while learning. Drawing modifications use document l
 
 ```mermaid
 flowchart TB
-    subgraph ACAD["Autodesk AutoCAD (2019-2026)"]
-        Host["CadAI.Host.AutoCAD<br/>Ribbon / Commands / About"]
-        Core["CadAI.Core (WPF)<br/>Chat / Settings / AgentSession / StreamClient"]
-        Mcp["CadAI.Mcp.AutoCAD<br/>cad_* tools + skills/dwgai/"]
-    end
-    LLM["OpenAI-Compatible / Ollama<br/>LLM & Speech API"]
-    Agent["CadAI.ModalAgent (out-of-process)<br/>UI Automation + whitelist rules"]
+    Host["AutoCAD host"]
+    Core["CadAI.Core / WPF agent"]
+    MCP["CadAI.Mcp.AutoCAD"]
+    Model["OpenAI-compatible / Ollama"]
+    Agent["ModalAgent / UI automation"]
     Host --> Core
-    Host --> Mcp
-    Core -->|HTTPS / JSON| LLM
-    Core -->|Named pipe| Agent
-    Mcp --> Host
+    Host <--> MCP
+    Core --> Model
+    Core --> Agent
 ```
 
 ## Quick Install

@@ -53,18 +53,15 @@
 
 ```mermaid
 flowchart TB
-    subgraph ACAD["Autodesk AutoCAD (2019-2026)"]
-        Host["CadAI.Host.AutoCAD<br/>Ribbon / Commands / About"]
-        Core["CadAI.Core (WPF)<br/>Chat / Settings / AgentSession / StreamClient"]
-        Mcp["CadAI.Mcp.AutoCAD<br/>cad_* tools + skills/dwgai/"]
-    end
-    LLM["OpenAI-Compatible / Ollama<br/>LLM & Speech API"]
-    Agent["CadAI.ModalAgent (out-of-process)<br/>UI Automation + whitelist rules"]
+    Host["AutoCAD 宿主"]
+    Core["CadAI.Core / WPF Agent"]
+    MCP["CadAI.Mcp.AutoCAD"]
+    Model["OpenAI 兼容 / Ollama"]
+    Agent["ModalAgent / 界面自动化"]
     Host --> Core
-    Host --> Mcp
-    Core -->|HTTPS / JSON| LLM
-    Core -->|Named pipe| Agent
-    Mcp --> Host
+    Host <--> MCP
+    Core --> Model
+    Core --> Agent
 ```
 
 ## 快速安装
