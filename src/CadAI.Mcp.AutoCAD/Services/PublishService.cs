@@ -54,7 +54,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                         CadSchema.Arr("file_paths", "Absolute paths of DWG files to plot.", "string", true),
                         CadSchema.Str("output_dir", "Optional output directory. Default: same folder as each DWG."),
                         CadSchema.Str("device", "Optional plot device PC3. Default 'DWG To PDF.pc3'."),
-                        CadSchema.Str("media", "Optional canonical media name override. Empty = per-layout saved media."))));
+                        CadSchema.Str("media", "Optional canonical media name override. Empty = per-layout saved media."),
+                        CadSchema.Bool("overwrite", "Replace existing PDF only when approved. Default false."))));
 
             registry.RegisterBackground("cad_compare_drawings", HandleCompareDrawings,
                 CadSchema.Function("cad_compare_drawings",
@@ -441,8 +442,10 @@ namespace CadAI.Mcp.AutoCAD.Services
                     if (!File.Exists(filePath)) { item["ok"] = false; item["error"] = "文件不存在"; results.Add(item); continue; }
 
                     string targetDir = outputDir.Length > 0 ? outputDir : Path.GetDirectoryName(filePath);
-                    Directory.CreateDirectory(targetDir);
                     string pdfPath = Path.Combine(targetDir, Path.GetFileNameWithoutExtension(filePath) + ".pdf");
+                    string outputError = CadSafetyPolicy.ValidateOutputPath(ref pdfPath, ".pdf", CadJson.GetBool(args, "overwrite", false));
+                    if (outputError != null) throw new InvalidOperationException(outputError);
+                    Directory.CreateDirectory(targetDir);
 
                     int pages = PlotSideDatabase(filePath, pdfPath, device);
                     var info = new FileInfo(pdfPath);
@@ -1028,6 +1031,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                     }
                     catch (Exception ex) { return Fail("cad_batch_plot_frames", "output_dir 无效: " + ex.Message); }
                 }
+                if (!CadSafetyPolicy.IsWithinRoots(resolvedDir, new[] { CadEngineHost.ExportsDirectory, CadEngineHost.RootDirectory }))
+                    return Fail("cad_batch_plot_frames", "Output directory is outside the workspace or contains a junction.");
                 Directory.CreateDirectory(resolvedDir);
 
                 // 6) 逐框出图。每框独立 try/catch：单框失败记 error，不中断批次。
@@ -1050,6 +1055,13 @@ namespace CadAI.Mcp.AutoCAD.Services
                         string sheetNo = SanitizeFileName(item["sheet_no"].ToString());
                         sheetNo = UniqueFileName(sheetNo, usedNames, index);
                         string pdfPath = Path.Combine(resolvedDir, sheetNo + ".pdf");
+                        while (File.Exists(pdfPath))
+                        {
+                            sheetNo = UniqueFileName(sheetNo, usedNames, index);
+                            pdfPath = Path.Combine(resolvedDir, sheetNo + ".pdf");
+                        }
+                        string outputError = CadSafetyPolicy.ValidateOutputPath(ref pdfPath, ".pdf", false);
+                        if (outputError != null) throw new InvalidOperationException(outputError);
 
                         PlotFrameToPdf(doc, tr, frame, device, pdfPath, validator, frameMedia, drawingScale);
 

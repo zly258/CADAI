@@ -40,7 +40,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                         CadSchema.Str("file_path", "Output Excel file path (relative paths save to Exports\\).", true),
                         CadSchema.Arr("rows", "Two-dimensional array of row values: [[val1, val2], ...].", "array", true),
                         CadSchema.Str("sheet_name", "Worksheet name. Default 'Sheet1'."),
-                        CadSchema.Bool("overwrite", "Whether to overwrite existing file. Default true."))));
+                        CadSchema.Bool("overwrite", "Replace an entire existing workbook only when approved. Default false."),
+                        CadSchema.Bool("update_existing", "Update or append a sheet in an existing workbook without replacing the workbook; requires approval. Default false."))));
 
             registry.RegisterBackground("cad_excel_export_table", HandleExcelExportTable,
                 CadSchema.Function("cad_excel_export_table",
@@ -48,7 +49,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                     CadSchema.Obj(
                         CadSchema.Str("file_path", "Output Excel file path (relative paths save to Exports\\).", true),
                         CadSchema.Arr("rows", "2D table rows: [[col1, col2, ...], ...].", "array", true),
-                        CadSchema.Str("title", "Optional title for the exported table."))));
+                        CadSchema.Str("title", "Optional title for the exported table."),
+                        CadSchema.Bool("overwrite", "Replace existing file only when approved. Default false."))));
 
             // ========================= PDF 工具集（后台工具，无活动图纸要求） =========================
             registry.RegisterBackground("cad_pdf_read_text", HandlePdfReadText,
@@ -71,7 +73,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                     "Merge multiple PDF drawing files into a consolidated engineering booklet.",
                     CadSchema.Obj(
                         CadSchema.Arr("input_files", "List of PDF file paths to merge in order.", "string", true),
-                        CadSchema.Str("output_file", "Output PDF path (relative paths save into Exports\\).", true))));
+                        CadSchema.Str("output_file", "Output PDF path (relative paths save into Exports\\).", true),
+                        CadSchema.Bool("overwrite", "Replace existing target only when approved. Default false."))));
 
             registry.RegisterBackground("cad_pdf_split", HandlePdfSplit,
                 CadSchema.Function("cad_pdf_split",
@@ -80,7 +83,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                         CadSchema.Str("file_path", "Source PDF file path.", true),
                         CadSchema.Num("from_page", "Starting page (1-based).", true),
                         CadSchema.Num("to_page", "Ending page (1-based).", true),
-                        CadSchema.Str("output_file", "Output PDF path (relative paths save into Exports\\).", true))));
+                        CadSchema.Str("output_file", "Output PDF path (relative paths save into Exports\\).", true),
+                        CadSchema.Bool("overwrite", "Replace existing target only when approved. Default false."))));
         }
 
         #region Excel 处理句柄
@@ -137,11 +141,13 @@ namespace CadAI.Mcp.AutoCAD.Services
             var p = CadJson.Deserialize(argsJson);
             string outPath = ResolveOutputPath(CadJson.GetString(p, "file_path", CadJson.GetString(p, "filePath")));
             if (string.IsNullOrWhiteSpace(outPath))
-                return PathDenied("cad_excel_export_table", null);
-            if (string.IsNullOrWhiteSpace(outPath))
                 return PathDenied("cad_excel_write_data", null);
             string sheetName = CadJson.GetString(p, "sheet_name", CadJson.GetString(p, "sheetName", "Sheet1"));
-            bool overwrite = CadJson.GetBool(p, "overwrite", true);
+            bool overwrite = CadJson.GetBool(p, "overwrite", false);
+            bool updateExisting = CadJson.GetBool(p, "update_existing", false);
+            if (overwrite && updateExisting) return PathDenied("cad_excel_write_data", "Choose overwrite or update_existing, not both.");
+            string outputError = CadSafetyPolicy.ValidateOutputPath(ref outPath, ".xlsx", overwrite || updateExisting);
+            if (outputError != null) return PathDenied("cad_excel_write_data", outputError);
 
             var rows = Parse2DStringList(p.TryGetValue("rows", out var rVal) ? rVal : null);
             ExcelDocumentService.WriteData(outPath, sheetName, rows, overwrite);
@@ -162,15 +168,15 @@ namespace CadAI.Mcp.AutoCAD.Services
             string outPath = ResolveOutputPath(CadJson.GetString(p, "file_path", CadJson.GetString(p, "filePath")));
             if (string.IsNullOrWhiteSpace(outPath))
                 return PathDenied("cad_excel_export_table", null);
-            if (string.IsNullOrWhiteSpace(outPath))
-                return PathDenied("cad_excel_write_data", null);
+            string outputError = CadSafetyPolicy.ValidateOutputPath(ref outPath, ".xlsx", CadJson.GetBool(p, "overwrite", false));
+            if (outputError != null) return PathDenied("cad_excel_export_table", outputError);
             string docName = null;
             try { docName = Application.DocumentManager?.MdiActiveDocument?.Name; } catch { }
             string defaultTitle = !string.IsNullOrEmpty(docName) ? Path.GetFileNameWithoutExtension(docName) : "CAD表格";
             string title = CadJson.GetString(p, "title", defaultTitle);
             var rows = Parse2DStringList(p.TryGetValue("rows", out var rVal) ? rVal : null);
 
-            ExcelDocumentService.WriteData(outPath, "表格明细", rows, overwrite: true);
+            ExcelDocumentService.WriteData(outPath, "表格明细", rows, overwrite: CadJson.GetBool(p, "overwrite", false));
             var data = new Dictionary<string, object>
             {
                 ["file_path"] = outPath,
@@ -235,13 +241,22 @@ namespace CadAI.Mcp.AutoCAD.Services
             {
                 foreach (var item in rawList)
                 {
-                    if (item != null) inputs.Add(ResolveInputPath(item.ToString()));
+                    if (item != null)
+                    {
+                        string input = ResolveInputPath(item.ToString());
+                        if (string.IsNullOrWhiteSpace(input)) return PathDenied("cad_pdf_merge", item.ToString());
+                        inputs.Add(input);
+                    }
                 }
             }
 
             string outPath = ResolveOutputPath(CadJson.GetString(p, "output_file", CadJson.GetString(p, "outputFile")));
             if (string.IsNullOrWhiteSpace(outPath))
                 return PathDenied("cad_pdf_merge", null);
+            string mergeError = CadSafetyPolicy.ValidateOutputPath(ref outPath, ".pdf", CadJson.GetBool(p, "overwrite", false));
+            if (mergeError != null) return PathDenied("cad_pdf_merge", mergeError);
+            if (inputs.Exists(input => string.Equals(Path.GetFullPath(input), outPath, StringComparison.OrdinalIgnoreCase)))
+                return PathDenied("cad_pdf_merge", "Output cannot be the same as an input PDF.");
             string written = PdfDocumentService.Merge(inputs, outPath);
 
             var data = new Dictionary<string, object>
@@ -265,6 +280,10 @@ namespace CadAI.Mcp.AutoCAD.Services
             if (string.IsNullOrWhiteSpace(outPath))
                 return PathDenied("cad_pdf_split", null);
 
+            string splitError = CadSafetyPolicy.ValidateOutputPath(ref outPath, ".pdf", CadJson.GetBool(p, "overwrite", false));
+            if (splitError != null) return PathDenied("cad_pdf_split", splitError);
+            if (string.Equals(Path.GetFullPath(path), outPath, StringComparison.OrdinalIgnoreCase))
+                return PathDenied("cad_pdf_split", "Output cannot be the same as the input PDF.");
             string written = PdfDocumentService.Split(path, fromPage, toPage, outPath);
             var data = new Dictionary<string, object>
             {
@@ -285,43 +304,20 @@ namespace CadAI.Mcp.AutoCAD.Services
         /// 历史缺陷：ResolveInput/OutputPath 直接接受任意绝对路径与含 .. 的相对路径，
         /// Office/PDF 工具因此可以读写磁盘上任何文件。现在统一收敛到工作区白名单内。
         /// </summary>
-        private static readonly string[] AllowedRoots;
-
-        static OfficeDocumentService()
+        private static bool IsWithinAllowedRoots(string fullPath)
         {
+            // Re-evaluate providers for the current conversation; fail closed when
+            // workspace resolution fails, rather than granting disk-wide access.
             try
             {
-                AllowedRoots = new[]
+                return CadSafetyPolicy.IsWithinRoots(fullPath, new[]
                 {
                     CadEngineHost.RootDirectory,
                     CadEngineHost.CurrentConversationDirectory,
                     CadEngineHost.ExportsDirectory
-                };
+                });
             }
-            catch
-            {
-                AllowedRoots = Array.Empty<string>();
-            }
-        }
-
-        /// <summary>解析后的路径是否落在允许的根目录内（拒绝 .. 逃逸与任意绝对路径）。</summary>
-        private static bool IsWithinAllowedRoots(string fullPath)
-        {
-            if (AllowedRoots.Length == 0) return true; // 根目录解析失败时不做拦截，避免整条链路瘫痪
-            try
-            {
-                string normalized = Path.GetFullPath(fullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    + Path.DirectorySeparatorChar;
-                foreach (string root in AllowedRoots)
-                {
-                    if (string.IsNullOrWhiteSpace(root)) continue;
-                    string rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                        + Path.DirectorySeparatorChar;
-                    if (normalized.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) return true;
-                }
-            }
-            catch { }
-            return false;
+            catch { return false; }
         }
 
         private static string ResolveInputPath(string raw)
@@ -345,8 +341,7 @@ namespace CadAI.Mcp.AutoCAD.Services
 
         private static string ResolveOutputPath(string raw)
         {
-            if (string.IsNullOrWhiteSpace(raw))
-                return Path.Combine(CadEngineHost.ExportsDirectory, "output_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".dat");
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
             if (Path.IsPathRooted(raw))
                 return IsWithinAllowedRoots(raw) ? raw : string.Empty;
 
@@ -362,9 +357,11 @@ namespace CadAI.Mcp.AutoCAD.Services
             => new McpExecutionResult
             {
                 ToolName = toolName,
-                Json = "{\"ok\":false,\"error\":\"文件路径被拒绝：" + (raw ?? string.Empty)
-                    .Replace("\\", "/").Replace("\"", "'")
-                    + " 只允许访问工作区目录内的文件。\"}",
+                Json = CadJson.Serialize(new Dictionary<string, object>
+                {
+                    ["ok"] = false,
+                    ["error"] = "File access rejected; use an approved workspace path. " + (raw ?? string.Empty)
+                }),
                 MutatesDrawing = false
             };
 

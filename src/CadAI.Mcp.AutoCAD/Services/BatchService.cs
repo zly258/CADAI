@@ -76,10 +76,11 @@ namespace CadAI.Mcp.AutoCAD.Services
 
             registry.RegisterBackground("cad_batch_export_dxf", HandleBatchExportDxf,
                 CadSchema.Function("cad_batch_export_dxf",
-                    "FAST MODE: export MULTIPLE DWG files to DXF (same base name, .dxf extension) WITHOUT opening them. Existing output files are overwritten.",
+                    "FAST MODE: export MULTIPLE DWG files to DXF (same base name, .dxf extension) WITHOUT opening them. Existing output files are not overwritten by default.",
                     CadSchema.Obj(
                         CadSchema.Arr("file_paths", "Absolute paths of DWG files to export.", "string", true),
-                        CadSchema.Str("output_dir", "Optional output directory. Default: same folder as each DWG."))));
+                        CadSchema.Str("output_dir", "Optional output directory. Default: same folder as each DWG."),
+                        CadSchema.Bool("overwrite", "Replace existing DXF only when approved. Default false."))));
         }
 
         // ==================================================================== 处理器
@@ -361,6 +362,8 @@ namespace CadAI.Mcp.AutoCAD.Services
 
                     string targetDir = outputDir.Length > 0 ? outputDir : Path.GetDirectoryName(filePath);
                     string dxfPath = Path.Combine(targetDir, Path.GetFileNameWithoutExtension(filePath) + ".dxf");
+                    string outputError = CadSafetyPolicy.ValidateOutputPath(ref dxfPath, ".dxf", CadJson.GetBool(args, "overwrite", false));
+                    if (outputError != null) throw new InvalidOperationException(outputError);
                     Directory.CreateDirectory(targetDir);
 
                     using (var db = new Database(false, true))
@@ -444,11 +447,12 @@ namespace CadAI.Mcp.AutoCAD.Services
             db.SaveAs(filePath, db.OriginalFileVersion);
         }
 
-        /// <summary>改图前备份：同名 .bak，已存在则覆盖（本次批量的一致性比历史备份更重要）。</summary>
+        /// <summary>改图前备份：保留历史 .bak，重名时生成独立备份。</summary>
         private static string Backup(string filePath)
         {
             string bak = filePath + ".bak";
-            File.Copy(filePath, bak, true);
+            if (File.Exists(bak)) bak = filePath + "." + Guid.NewGuid().ToString("N") + ".bak";
+            File.Copy(filePath, bak, false);
             return bak;
         }
 

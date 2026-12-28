@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\CadAI.Mcp.AutoCAD\Core\CadSafetyPolicy.cs" Link="Linked\CadSafetyPolicy.cs" />
     <Compile Include="..\CadAI.Core\Modal\ModalDecisionSafety.cs" Link="Linked\ModalDecisionSafety.cs" />
     <Compile Include="..\CadAI.Core\Agent\AiDefaults.cs" Link="Linked\AiDefaults.cs" />
     <Compile Include="..\CadAI.Core\Agent\SkillFrontMatter.cs" Link="Linked\SkillFrontMatter.cs" />

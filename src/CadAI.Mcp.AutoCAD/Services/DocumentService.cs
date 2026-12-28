@@ -25,7 +25,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                 CadSchema.Function("cad_doc_save",
                     "Save the active drawing, optionally saving as a new file path.",
                     CadSchema.Obj(
-                        CadSchema.Str("file_path", "Optional new file path to save as. If omitted, saves to the current file."))));
+                        CadSchema.Str("file_path", "Optional new file path to save as. If omitted, saves to the current file."),
+                        CadSchema.Bool("overwrite", "Replace existing SaveAs target only when approved. Default false."))));
         }
 
         private static McpExecutionResult HandleActiveInfo(string argsJson, Document doc, Transaction tr)
@@ -94,6 +95,7 @@ namespace CadAI.Mcp.AutoCAD.Services
             {
                 if (string.IsNullOrWhiteSpace(targetPath))
                 {
+                    if (doc.IsReadOnly) return SaveFailure("Cannot overwrite a read-only drawing.", "read_only");
                     doc.Database.SaveAs(doc.Name, true, DwgVersion.Current, doc.Database.SecurityParameters);
                 }
                 else
@@ -158,15 +160,7 @@ namespace CadAI.Mcp.AutoCAD.Services
                 if (IsSystemDirectory(directory))
                     return "Refusing to save into a system directory: " + directory;
 
-                // 目标已存在时必须带 overwrite=true 才允许覆盖：路径写错会静默替换
-                // 另一张正在用的图纸——历史缺陷是 File.Exists 完全不查，SaveAs 直接覆盖。
-                if (File.Exists(targetPath) && !overwrite)
-                {
-                    return "Target file already exists: " + targetPath
-                        + " . Pass overwrite=true to replace it explicitly.";
-                }
-
-                return null;
+                return CadSafetyPolicy.ValidateOutputPath(ref targetPath, ".dwg", overwrite);
             }
             catch (Exception ex)
             {

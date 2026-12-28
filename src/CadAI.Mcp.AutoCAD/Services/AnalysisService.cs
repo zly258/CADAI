@@ -45,7 +45,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                 CadSchema.Function("cad_export_dxf",
                     "Export the ACTIVE drawing to a DXF file (does not modify the drawing).",
                     CadSchema.Obj(
-                        CadSchema.Str("file_path", "Target .dxf path. Default: same folder/name as the drawing."))));
+                        CadSchema.Str("file_path", "Target .dxf path. Default: same folder/name as the drawing."),
+                        CadSchema.Bool("overwrite", "Replace existing DXF only when approved. Default false."))));
 
             registry.Register("cad_block_insert", HandleBlockInsert,
                 CadSchema.Function("cad_block_insert",
@@ -242,6 +243,8 @@ namespace CadAI.Mcp.AutoCAD.Services
 
             try
             {
+                string outputError = CadSafetyPolicy.ValidateOutputPath(ref target, ".dxf", CadJson.GetBool(args, "overwrite", false));
+                if (outputError != null) return new McpExecutionResult { ToolName = "cad_export_dxf", Json = CadJson.Serialize(new Dictionary<string, object> { ["ok"] = false, ["error"] = outputError }) };
                 doc.Database.DxfOut(target, 0, true);
                 var data = new Dictionary<string, object> { ["ok"] = true, ["dxf"] = target };
                 return new McpExecutionResult { ToolName = "cad_export_dxf", Json = CadJson.Serialize(data), MutatesDrawing = false };

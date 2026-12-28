@@ -17,12 +17,12 @@ namespace CadAI.Mcp.AutoCAD.Services
     ///    模型据此宣称"已清理"，而命令可能还没执行、甚至因为上下文不对而失败）；
     ///  - PDF 出图走 PlotEngine 同步出图（旧实现发 `-EXPORT _PDF` 命令就返回"导出已启动"，
     ///    用户拿到的是一个可能根本不存在的路径）；
-    ///  - 只有真正无法同步的任意原生命令（cad_execute_command）才排队，
+    ///  - 只有允许的原生交互命令（cad_execute_command）才排队，
     ///    并在结果里显式标 queued=true / completed=false。
     /// </summary>
     internal static class CommandService
     {
-        /// <summary>AutoCAD 自带的 PDF 打印设备。没有它就只能退回命令行列印。</summary>
+        /// <summary>AutoCAD 自带的 PDF 打印设备。不可用时明确返回失败。</summary>
         internal const string PdfPlotDevice = "DWG To PDF.pc3";
 
         public static void Register(CadToolRegistry registry)
@@ -30,11 +30,11 @@ namespace CadAI.Mcp.AutoCAD.Services
             registry.Register("cad_execute_command", HandleExecuteCommand,
                 CadSchema.Function("cad_execute_command",
                     "Execute ONE native AutoCAD command as a fallback when no specific MCP tool is available. "
-                    + "LISP expressions, scripts, save/quit/erase/purge/appload and chained commands are rejected. "
+                    + "Only a known native drafting command name is allowed: FILLET, CHAMFER, HATCH, MATCHPROP, QSELECT, OVERKILL. No inline arguments, scripts, or expressions. "
                     + "The command is QUEUED on the command line and runs asynchronously AFTER this call returns — "
                     + "verify its effect with a fresh read-only query before reporting success.",
                     CadSchema.Obj(
-                        CadSchema.Str("command", "Single AutoCAD command string, e.g. \"_.FILLET\". No LISP, no newlines, max 500 chars.", true))));
+                        CadSchema.Str("command", "One supported native command name (e.g. \"_.FILLET\"); no inline arguments.", true))));
 
             registry.Register("cad_audit_purge", HandleAuditPurge,
                 CadSchema.Function("cad_audit_purge",
@@ -46,7 +46,8 @@ namespace CadAI.Mcp.AutoCAD.Services
                     "Export the active layout to a PDF document using AutoCAD's plot engine. Runs synchronously and reports the real output path.",
                     CadSchema.Obj(
                         CadSchema.Str("output_pdf_path", "Target PDF file path. If omitted, creates a PDF next to the DWG file."),
-                        CadSchema.Str("layout", "Optional layout name to plot. Defaults to the active layout."))));
+                        CadSchema.Str("layout", "Optional layout name to plot. Defaults to the active layout."),
+                        CadSchema.Bool("overwrite", "Replace an existing PDF only when approved. Default false."))));
 
             registry.Register("cad_batch_execute",
                 (argsJson, doc, tr) => HandleBatchExecute(registry, argsJson, doc, tr),
@@ -59,69 +60,8 @@ namespace CadAI.Mcp.AutoCAD.Services
 
         // ================================================================== 原生命令
 
-        /// <summary>命令串长度上限：正常命令远用不到这个量，超长基本是注入/滥用。</summary>
-        private const int MaxCommandLength = 500;
-
-        /// <summary>
-        /// 命令黑名单：命中即拒绝排队。这些命令会保存/放弃未保存更改、退出程序、
-        /// 清空图纸或执行任意脚本——模型需要"兜底执行原生命令"的能力，
-        /// 但绝不需要"替用户决定是否保存"或"运行任意程序"的能力。
-        /// 大小写不敏感、忽略命令前缀（_. - _-）后做全词匹配。
-        /// </summary>
-        private static readonly string[] BlockedCommands =
-        {
-            "qsave", "save", "saveas", "quit", "exit", "close",
-            "erase", "oops", "undo", "redo", "u",
-            "purge", "-purge", "wblock",
-            "shell", "sh", "startapp", "startbrowser", "appload", "arx", "lisp",
-            "vbastmt", "vbarun", "netload", "cuiunload", "cuiload", "customize",
-            "sysvdlg", "zoom", "pan",
-            "plotstamp", "secureload", "demandload", "filedia", "cmddia"
-        };
-
-        /// <summary>
-        /// LISP/脚本注入特征：AutoLISP 的 (command …)/(startapp …)/C:XX 调用、
-        /// 脚本调用 SCRIPT、以及换行/分号拼接的命令链。兜底工具只服务
-        /// "执行一条原生命令"，表达式类能力一律拒绝。
-        /// </summary>
-        private static readonly string[] LispMarkers = { "(command", "(startapp", "(vl-", "(alert", "(getfiled", "(open ", "c:" };
-
-        /// <summary>
-        /// 校验模型要排队的原生命令。返回 null = 允许；否则返回拒绝原因。
-        /// 历史教训：此前命令串原样进入 SendStringToExecute——ERASE _ALL、QSAVE、
-        /// (startapp …) 都能执行，且图纸内的文字可作为提示注入的载体。
-        /// </summary>
         internal static string ValidateNativeCommand(string cmd)
-        {
-            if (string.IsNullOrWhiteSpace(cmd)) return "command 不能为空。";
-            if (cmd.Length > MaxCommandLength)
-                return "command 长度 " + cmd.Length + " 超过上限 " + MaxCommandLength + "。长任务请拆分或改用专用 cad_* 工具。";
-
-            string trimmed = cmd.Trim();
-
-            if (trimmed.IndexOf('\n') >= 0 || trimmed.IndexOf('\r') >= 0)
-                return "command 不允许包含换行（禁止拼接命令链）。";
-
-            // LISP/脚本一律拒绝（大小写不敏感）。
-            string lower = trimmed.ToLowerInvariant();
-            foreach (string marker in LispMarkers)
-            {
-                if (lower.Contains(marker))
-                    return "command 不允许执行 LISP/脚本表达式（检测到 \"" + marker + "\"）。兜底工具只接受单条原生命令。";
-            }
-
-            // 取出第一个词，剥掉 _. / -_ / _- 等命令前缀后比对黑名单。
-            string firstWord = trimmed.Split(new[] { ' ', '\t' }, 2)[0].ToLowerInvariant();
-            string normalized = firstWord.TrimStart('_', '-').TrimStart('.');
-            foreach (string blocked in BlockedCommands)
-            {
-                if (normalized == blocked.TrimStart('_', '-'))
-                    return "command \"" + firstWord + "\" 属于受限命令（保存/退出/删除/清理/脚本加载类），拒绝执行。"
-                        + "保存请用 cad_doc_save，清理请用 cad_audit_purge，删除实体请用 cad_entity_delete。";
-            }
-
-            return null;
-        }
+            => CadSafetyPolicy.ValidateNativeCommand(cmd);
 
         private static McpExecutionResult HandleExecuteCommand(string argsJson, Document doc, Transaction tr)
         {
@@ -134,7 +74,9 @@ namespace CadAI.Mcp.AutoCAD.Services
 
             try
             {
-                doc.SendStringToExecute(cmd + " \n", true, false, false);
+                if (!string.IsNullOrWhiteSpace(doc.CommandInProgress))
+                    return Failure("cad_execute_command", "Finish the existing AutoCAD command before queuing a native fallback.");
+                doc.SendStringToExecute("._" + cmd.Trim().TrimStart('.', '_').ToUpperInvariant() + "\n", true, false, false);
 
                 var data = new Dictionary<string, object>
                 {
@@ -266,6 +208,9 @@ namespace CadAI.Mcp.AutoCAD.Services
                 pdfPath = Path.Combine(dwgDir, dwgName + ".pdf");
             }
 
+            string outputError = CadSafetyPolicy.ValidateOutputPath(ref pdfPath, ".pdf", CadJson.GetBool(args, "overwrite", false));
+            if (outputError != null) return Failure("cad_export_pdf", outputError);
+
             // 目标目录不存在就建出来，否则 PlotEngine 会在最后一步才失败，白跑一遍。
             try
             {
@@ -333,9 +278,8 @@ namespace CadAI.Mcp.AutoCAD.Services
             }
             catch (Exception ex)
             {
-                // 同步出图失败时退回命令行列印，但**如实标注它是异步的**，
-                // 不再像旧实现那样把"已启动"说成"已完成"。
-                return FallbackCommandExport(doc, pdfPath, space.Name, ex.Message);
+                // 失败时不再排队异步输出，避免失去已检查的目标与文件覆盖边界。
+                return Failure("cad_export_pdf", "Synchronous plot failed; no asynchronous fallback was queued: " + ex.Message);
             }
         }
 
@@ -467,55 +411,6 @@ namespace CadAI.Mcp.AutoCAD.Services
             return false;
         }
 
-        private static McpExecutionResult FallbackCommandExport(Document doc, string pdfPath, string layoutName, string reason)
-        {
-            // FILEDIA/CMDDIA 必须恢复：旧实现压成 0 后从不还原，用户此后手动保存/打开
-            // 全都变成命令行交互，AutoCAD"坏了"。finally 保证异常路径也恢复。
-            object oldFileDia = null, oldCmdDia = null;
-            try
-            {
-                try { oldFileDia = Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("FILEDIA"); } catch { }
-                try { oldCmdDia = Autodesk.AutoCAD.ApplicationServices.Application.GetSystemVariable("CMDDIA"); } catch { }
-                try { Autodesk.AutoCAD.ApplicationServices.Application.SetSystemVariable("FILEDIA", (short)0); } catch { }
-                try { Autodesk.AutoCAD.ApplicationServices.Application.SetSystemVariable("CMDDIA", (short)0); } catch { }
-
-                string cmd = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "._-EXPORT _PDF _CURRENT \"{0}\" \n", pdfPath.Replace("\\", "/"));
-                doc.SendStringToExecute(cmd, true, false, false);
-
-                var data = new Dictionary<string, object>
-                {
-                    ["ok"] = true,
-                    ["outputPdfPath"] = pdfPath,
-                    ["layout"] = layoutName,
-                    ["queued"] = true,
-                    ["completed"] = false,
-                    ["synchronous"] = false,
-                    ["message"] = "同步出图失败，已退回命令行导出（异步）。",
-                    ["note"] = "PDF 尚未生成：请在数秒后用只读方式确认文件存在，再向用户报告成功。",
-                    ["fallbackReason"] = reason
-                };
-                return new McpExecutionResult
-                {
-                    ToolName = "cad_export_pdf",
-                    Json = CadJson.Serialize(data),
-                    MutatesDrawing = false
-                };
-            }
-            catch (Exception ex)
-            {
-                return Failure("cad_export_pdf", "PDF 导出失败: " + reason + "；命令行兜底也失败: " + ex.Message);
-            }
-            finally
-            {
-                // 恢复系统变量，避免用户的后续交互式操作被静默压成命令行模式。
-                if (oldFileDia != null)
-                    try { Autodesk.AutoCAD.ApplicationServices.Application.SetSystemVariable("FILEDIA", oldFileDia); } catch { }
-                if (oldCmdDia != null)
-                    try { Autodesk.AutoCAD.ApplicationServices.Application.SetSystemVariable("CMDDIA", oldCmdDia); } catch { }
-            }
-        }
-
         // ================================================================== 批量执行
 
         private static McpExecutionResult HandleBatchExecute(
@@ -574,9 +469,16 @@ namespace CadAI.Mcp.AutoCAD.Services
                     // 历史缺陷：后台工具名（cad_excel_* 等）或拼错的工具名会落进
                     // registry.Execute 的 Unknown 分支，返回不带 ok 的 JSON，
                     // 被下面的 stepOk 判定当成功——现在 Unknown 已带 ok:false，且这里显式拒绝后台工具。
-                    if (registry.IsBackground(toolName))
+                    if (registry.IsBackground(toolName) ||
+                        string.Equals(toolName, "cad_execute_command", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(toolName, "cad_doc_save", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(toolName, "cad_export_pdf", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(toolName, "cad_export_dxf", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(toolName, "cad_export_drawing_json", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(toolName, "cad_batch_plot_frames", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(toolName, "cad_view_capture_screen", StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException(
-                            "工具 " + toolName + " 是后台工具，不能嵌套在 cad_batch_execute 的事务里。请单独调用。");
+                            "工具 " + toolName + " 有事务外副作用或为后台工具，不能嵌套在 cad_batch_execute 的事务里。请单独调用。");
 
                     McpExecutionResult subResult = registry.Execute(toolName, opArgsJson, doc, tr);
                     Dictionary<string, object> parsed = null;
@@ -639,7 +541,7 @@ namespace CadAI.Mcp.AutoCAD.Services
             => new McpExecutionResult
             {
                 ToolName = tool,
-                Json = "{\"ok\":false,\"error\":\"" + (message ?? string.Empty).Replace("\\", "/").Replace("\"", "'") + "\"}",
+                Json = CadJson.Serialize(new Dictionary<string, object> { ["ok"] = false, ["error"] = message ?? string.Empty }),
                 MutatesDrawing = false
             };
     }

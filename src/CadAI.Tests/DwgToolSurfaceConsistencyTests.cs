@@ -99,6 +99,19 @@ public class DwgToolSurfaceConsistencyTests
     }
 
     [Fact]
+    public void FileOutputsAreNotClassifiedAsReadOnlyRoutingTools()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(ManifestPath(RepoPaths.FindRepoRoot())));
+        var hints = doc.RootElement.GetProperty("routingHints");
+        var readOnly = hints.GetProperty("nonMutationTools").EnumerateArray().Select(t => t.GetString()).ToHashSet();
+        var output = hints.GetProperty("fileOutputTools").EnumerateArray().Select(t => t.GetString()).ToHashSet();
+        Assert.DoesNotContain(output, t => readOnly.Contains(t));
+        Assert.Contains("cad_doc_save", output);
+        Assert.Contains("cad_batch_export_pdf", output);
+        Assert.Contains("cad_export_drawing_json", output);
+    }
+
+    [Fact]
     public void NonMutationTools_are_all_registered()
     {
         var repoRoot = RepoPaths.FindRepoRoot();
